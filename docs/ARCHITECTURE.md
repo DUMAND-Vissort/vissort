@@ -1,6 +1,6 @@
 # Vissort — Архитектура (актуальная карта)
 
-> Составлено: 23.11.2026 (после HANDOFF 20.11.2026 и правок init/яркость/ЖС).
+> Составлено: 23.11.2026 (после HANDOFF 20.11.2026 и правок init/яркость/ЖС). Актуализировано: 23.12.2026 (единый размер стимула в статике и ЖС, 12 тест-файлов / 60 тестов).
 > Источники: `docs/PROJECT-MAP.md`, `docs/CONTEXT.md`, `docs/NOTES.md`, `HANDOFF.md` + ревизия кода.
 > Назначение: единая точка входа «что где лежит и кто кого вызывает».
 
@@ -147,7 +147,7 @@
 
 ---
 
-## 8. Актуальный статус и известные проблемы (23.11.2026)
+## 8. Актуальный статус и известные проблемы (23.11.2026, дополнено 23.12.2026)
 
 ### Сделано в последней сессии
 - Починен `init()` в `app.js`: падал на `btnModeToggle` (кнопка `btn-mode-toggle` закомментирована) → `switchMode` обёрнут; `init()` в try/catch → «Новый сценарий» и зум снова работают.
@@ -175,8 +175,8 @@
 
 ## 9. Тесты
 
-`tests/*.spec.js` (9 файлов, ~37 тестов, Playwright): ai-generator, camera, clinic, editor, login, offline, player, reading, schema. Запуск: `npx playwright test`. Локальный стенд: `npx --yes http-server -p 5500 -c-1`.
+`tests/*.spec.js` (12 файлов, 60 тестов, Playwright): ai-generator, camera, clinic, contrast, dyn-colors, dyn-toggle, editor, login, offline, player, reading, schema. Запуск: `npx playwright test` — на 23.12.2026: **58 passed / 2 skipped** (`editor.spec.js` «переключение режима» — кнопка закомментирована в `admin.html`, см. HANDOFF грабли №8; `login.spec.js` «не-админ редиректится»). Локальный стенд: `npx --yes http-server -p 5500 -c-1`.
 
 ---
 
-*Составлено по `docs/PROJECT-MAP.md` (2026-10-19) + ревизия кода 23.11.2026.*
+*Составлено по `docs/PROJECT-MAP.md` (2026-10-19) + ревизия кода 23.11.2026, актуализация 23.12.2026.*

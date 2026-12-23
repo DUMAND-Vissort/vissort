@@ -115,7 +115,7 @@
 | `app-player-preview.js` | preview-плеер (полный набор: периферия, кольца) |
 | `player-animation.js` | анимации: `buildPeripheralDots`, круги, мигание |
 | `vissort-core.js` | формулы, SVG стимулов, `playDynamicStimulus`, `PHYSIO_SCALE`/`colorTable` (шкала D ↔ λ, LCA) |
-| `app-stimulus-editor.js` | старый блок ЖС (калибровка `weakCalibL`) |
+| `app-stimulus-editor.js` | **deprecated**: старый блок ЖС (калибровка `weakCalibL`), не монтируется — поля не читаются ядром |
 | `gabor-test.html` | стенд Габора (эталон) |
 | `docs/ARCHITECTURE.md` | карта архитектуры |
 | `docs/CONTEXT.md`, `docs/PROJECT-MAP.md`, `docs/NOTES.md` | контекст для нового чата |
