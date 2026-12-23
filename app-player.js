@@ -175,7 +175,9 @@
                 stimR: node.stimR != null ? node.stimR : 255,
                 stimG: node.stimG != null ? node.stimG : 255,
                 stimB: node.stimB != null ? node.stimB : 255,
-                bgR: node.bgR || 0, bgG: node.bgG || 0, bgB: node.bgB || 0, stimBrightness: sb, bgBrightness: bb
+                bgR: node.bgR || 0, bgG: node.bgG || 0, bgB: node.bgB || 0, stimBrightness: sb, bgBrightness: bb,
+                // Масштаб — часть вида и в статике: иначе «Масштаб %» работал только в ЖС
+                stimSizeScale: node.stimSizeScale != null ? node.stimSizeScale : 100
             }, eff);
 
             displayStimulus(svgData.html, { r: Math.round((node.bgR || 0) * bb / 100), g: Math.round((node.bgG || 0) * bb / 100), b: Math.round((node.bgB || 0) * bb / 100) });

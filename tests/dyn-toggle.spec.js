@@ -93,12 +93,23 @@ test.describe('Живой стимул (ЖС) — переключатель в 
         expect(node.params?.stimulusDynamic?.active).toBe(true);
     });
 
-    test('плеер после «Применить» рисует фон узла, а не красный D = 0', async ({ page }) => {
+    test('«Применить» без динамики: стартовые значения не сбрасывают вид узла', async ({ page }) => {
+        // Новый узел — белая Е на почти чёрном фоне. Старт подбирается из этих цветов:
+        // белый → токен 'white' (вне шкалы D), тёмный фон → 'black'.
+        const before = await activeNode(page);
+        expect({ r: before.stimR, g: before.stimG, b: before.stimB }).toEqual({ r: 255, g: 255, b: 255 });
+
         await page.click('#inp-apply');
         await page.waitForTimeout(300);
 
-        const nodeBefore = await activeNode(page);
-        const bgRgb = `rgb(${nodeBefore.bgR},${nodeBefore.bgG},${nodeBefore.bgB})`;
+        const after = await activeNode(page);
+        const frame = after.params?.stimulusDynamic?.frames?.[0];
+        expect(frame?.stim?.startD).toBe('white');
+        expect(frame?.bg?.startD).toBe('black');
+        expect({ r: after.stimR, g: after.stimG, b: after.stimB }).toEqual({ r: 255, g: 255, b: 255 });
+        expect({ r: after.bgR, g: after.bgG, b: after.bgB }).toEqual({ r: 0, g: 0, b: 0 });
+        expect(after.stimBrightness).toBe(100);
+        expect(after.params?.stimulusDynamic?.active === true).toBe(false);
 
         await page.evaluate(() => {
             window.AppState.nodes.forEach((n) => {
@@ -114,15 +125,13 @@ test.describe('Живой стимул (ЖС) — переключатель в 
             const stim = document.getElementById('stim');
             const path = stim?.querySelector('svg path');
             return {
-                bg: sd?.style.backgroundColor || '',
-                fill: path?.getAttribute('fill') || ''
+                bg: (sd?.style.backgroundColor || '').replace(/\s/g, ''),
+                fill: (path?.getAttribute('fill') || '').replace(/\s/g, '')
             };
         });
 
-        // Фон — цвет узла (11,11,13), а не colorTable[0] = 255,0,0
-        expect(shown.bg.replace(/\s/g, '')).toBe(bgRgb.replace(/\s/g, ''));
-        expect(shown.bg).not.toBe('rgb(255, 0, 0)');
-        // Буква не должна быть красной на красном
-        expect(shown.fill.replace(/\s/g, '')).not.toBe('rgb(255,0,0)');
+        // Статика рисует старт: белая Е на чёрном фоне (а не конечное D = 2.0)
+        expect(shown.fill).toBe('rgb(255,255,255)');
+        expect(shown.bg).toBe('rgb(0,0,0)');
     });
 });

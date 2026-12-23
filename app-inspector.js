@@ -106,37 +106,188 @@
         </div></div>`;
     }
 
-    // ==================== АНИМАЦИЯ (ЖС) В ИНСПЕКТОРЕ ====================
+    // ==================== ВИД СТИМУЛА: ЦВЕТ, ЯРКОСТЬ, МАСШТАБ, ДИНАМИКА ====================
+    // ЕДИНСТВЕННОЕ место, где задаётся внешний вид стимула. Отдельного блока
+    // «🎨 Цвета и яркость» больше нет: он дублировал эти же параметры и спорил с ЖС.
+    //
+    // Галочка «Динамика» (id="dyn-enabled"):
+    //   • снята  — на экране статично показаны СТАРТОВЫЕ значения (цвет/D, яркость %,
+    //              масштаб %); анимационные поля и тайминги заблокированы;
+    //   • стоит  — стартовые значения анимируются к конечным (тайминги кадра,
+    //              шаг D + режим), ровно как раньше работал включённый «живой стимул».
+    // «Применить» всегда пишет node.stimR/G/B, яркости и stimSizeScale из стартовых
+    // значений — поэтому статический путь плеера/графа/генератора видит тот же вид.
+    // «D» в кадре может быть числом (шаг шкалы 0…2) или строковым токеном
+    // 'white'/'black' — белый и чёрный стоят первыми в списке цветов и не
+    // привязаны к диоптриям (у них нет длины волны).
+    function isDToken(v) {
+        return v === 'white' || v === 'black';
+    }
+
+    function dynChipColor(D) {
+        const VC = window.VissortCore;
+        const val = isDToken(D) || D === '' || D == null ? (isDToken(D) ? D : 0) : Number(D) || 0;
+        const c = VC && typeof VC.getColorByD === 'function' ? VC.getColorByD(val) : { r: 0, g: 0, b: 0 };
+        return `rgb(${c.r},${c.g},${c.b})`;
+    }
+
+    // Пункты списка цветов: ПЕРВЫМИ — белый и чёрный (вне шкалы D), затем 21 шаг
+    // физиологической шкалы LCA (0.0 D = красный 670 нм … 2.0 D = 423 нм).
+    function dynColorOptions(value) {
+        const VC = window.VissortCore;
+        const scale = (VC && Array.isArray(VC.PHYSIO_SCALE)) ? VC.PHYSIO_SCALE : [];
+        const sel = (v) => (String(value) === String(v) ? ' selected' : '');
+        let out = `<option value="white"${sel('white')}>⚪ Белый — вне шкалы D</option>`
+            + `<option value="black"${sel('black')}>⚫ Чёрный — вне шкалы D</option>`;
+        scale.forEach((p) => {
+            out += `<option value="${p.diopters}"${sel(p.diopters)}>${p.diopters.toFixed(1)} D — ${p.name}, ${p.wavelength_nm} нм</option>`;
+        });
+        return out;
+    }
+
+    function dynColorSelect(id, value, disabled) {
+        const v = value == null ? 0 : value;
+        return `<select id="${id}"${disabled ? ' disabled' : ''}>${dynColorOptions(v)}</select>`;
+    }
+
+    function dynSwatch(id, D) {
+        return `<span id="${id}" style="display:inline-block;width:26px;height:10px;border:1px solid #000;vertical-align:middle;margin-left:4px;background:${dynChipColor(D)}"></span>`;
+    }
+
+    // Ближайший шаг шкалы к произвольному цвету. Нужен для узлов без кадров ЖС
+    // (генератор, старые сценарии): чтобы первое «Применить» не подменяло
+    // их палитру дефолтной красно-зелёной парой, а сохраняло оттенок.
+    function nearestPhysioD(rgb) {
+        const VC = window.VissortCore;
+        if (!VC || !Array.isArray(VC.PHYSIO_SCALE) || !rgb) return 0;
+        const r0 = rgb.r != null ? rgb.r : 255;
+        const g0 = rgb.g != null ? rgb.g : 255;
+        const b0 = rgb.b != null ? rgb.b : 255;
+        let best = 0, bestDist = Infinity;
+        VC.PHYSIO_SCALE.forEach((p) => {
+            const dr = p.rgb.r - r0, dg = p.rgb.g - g0, db = p.rgb.b - b0;
+            const d2 = dr * dr + dg * dg + db * db;
+            if (d2 < bestDist) { bestDist = d2; best = p.diopters; }
+        });
+        return best;
+    }
+
+    // Яркость (%), при которой пиковый канал цвета совпадает с пиковым каналом узла:
+    // чёрный фон остаётся чёрным, цветной — не «выцветает» при миграции.
+    function brightnessForD(D, rgb) {
+        const VC = window.VissortCore;
+        if (!VC || typeof VC.getColorByD !== 'function' || !rgb) return 100;
+        const base = VC.getColorByD(D, 100);
+        const peakBase = Math.max(base.r, base.g, base.b, 1);
+        const peakNode = Math.max(rgb.r || 0, rgb.g || 0, rgb.b || 0);
+        return clampBright(Math.round((peakNode / peakBase) * 100));
+    }
+
+    // Стартовое D/яркость для одного цвета узла. Почти серый цвет шагом LCA не
+    // выразить, поэтому он раскладывается в токен: тёмный → 'black', светлый →
+    // 'white' + яркость (белый 50 % = средний серый), так вид узла не «прыгает».
+    function seedChannel(rgb) {
+        const r = rgb.r != null ? rgb.r : 255;
+        const g = rgb.g != null ? rgb.g : 255;
+        const b = rgb.b != null ? rgb.b : 255;
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        if (mx - mn <= 24) {
+            if (mx <= 40) return { D: 'black', bright: 100 };
+            return { D: 'white', bright: clampBright(Math.round((mx / 255) * 100)) };
+        }
+        const D = nearestPhysioD(rgb);
+        return { D, bright: brightnessForD(D, rgb) };
+    }
+
+    // Стартовые значения для узла без кадров ЖС — из его текущих цветов/яркостей.
+    function seedFromNodeColors(node) {
+        const s = seedChannel({ r: node.stimR, g: node.stimG, b: node.stimB });
+        const b = seedChannel({ r: node.bgR, g: node.bgG, b: node.bgB });
+        return { stimD: s.D, stimBright: s.bright, bgD: b.D, bgBright: b.bright };
+    }
+
+    // Конец анимации по умолчанию: белый уходит в 2.0 D (сине-фиолетовый),
+    // чёрный остаётся чёрным, числовой D сдвигается на +2 с упором в 2.0.
+    function defaultEndD(startD) {
+        if (startD === 'white') return 2;
+        if (startD === 'black') return 'black';
+        const n = parseFloat(startD);
+        return Math.min(2, Math.round(((Number.isFinite(n) ? n : 0) + 2) * 10) / 10);
+    }
+
     function renderDynamicInspectorSection(node) {
         if (!node.params) node.params = {};
         const dyn = node.params.stimulusDynamic || {};
         if (!Array.isArray(dyn.frames) || dyn.frames.length === 0) {
-            dyn.frames = [{ lifecycle: { delay1: 0, duration: 5, responseTime: 0, delay2: 0 }, stim: {}, bg: {}, repeats: 1, step: 0.1, mode: 'smooth' }];
+            // Узел без ЖС (генератор, импорт): старт берём из его текущих цветов —
+            // белый/чёрный как токены, иначе ближайший шаг шкалы + яркость,
+            // сохраняющая пиковый канал. Иначе первое «Применить» перекрасило бы узел.
+            const seed = seedFromNodeColors(node);
+            // Стартовый масштаб кадра = текущий масштаб узла: иначе первое «Применить»
+            // сбрасывал вид статики на 100 % и включение «Динамики» меняло размер.
+            const startScale = node.stimSizeScale != null ? node.stimSizeScale : 100;
+            dyn.frames = [{
+                lifecycle: { delay1: 0, duration: 5, responseTime: 0, delay2: 0 },
+                stim: {
+                    startD: seed.stimD, endD: defaultEndD(seed.stimD),
+                    startBright: seed.stimBright, endBright: seed.stimBright,
+                    startSize: startScale, endSize: startScale
+                },
+                bg: { startD: seed.bgD, endD: seed.bgD, startBright: seed.bgBright, endBright: seed.bgBright },
+                repeats: 1, step: 0.1, mode: 'smooth'
+            }];
         }
         const fr = dyn.frames[0] || {};
         const stim = fr.stim || {}, bg = fr.bg || {};
         // ВАЖНО: чекбокс отмечаем только при явном active === true.
         // Раньше было `dyn.active !== false` → у обычного узла (без ЖС) галочка стояла,
-        // «Применить» писал active: true, плеер уходил в динамический путь, где D=0
-        // даёт красный цвет и стимулу, и фону (colorTable[0]) — экран становился красным.
+        // «Применить» писал active: true, плеер уходил в динамический путь.
         // Плеерные пути (app-player.js / player-graph.js / app-player-preview.js) проверяют active === true.
         const active = dyn.active === true;
         const stepSel = [0.1, 0.2, 0.3, 0.4, 0.5, 1.0].map((s) => `<option value="${s}" ${Math.abs((fr.step || 0.1) - s) < 1e-9 ? 'selected' : ''}>${s}</option>`).join('');
+        const sb = clampBright(stim.startBright ?? 100), bb = clampBright(bg.startBright ?? 100);
+        const c = contrastFromBrightness(sb, bb);
+        const base = clampBright((sb + bb) / 2);
+        const lc = fr.lifecycle || {};
+        const secs = (v, def) => {
+            const n = parseFloat(v);
+            return Number.isFinite(n) && n >= 0 ? n : def;
+        };
+        const dis = active ? '' : 'disabled';
         return `<div class="panel-section" style="background:#1a0a2a;border-color:#8b5cf6;">
-        <h3 style="color:#a78bfa;border-color:#8b5cf6;">🎬 Анимация (Живой стимул)</h3>
-        <div style="font-size:11px;color:#9ca3af;margin-bottom:6px;">D — продольная хроматическая аберрация глаза (LCA): <b>0.0 D = красный (≈670 нм)</b> … <b>2.0 D = сине-фиолетовый (≈423 нм)</b>. Оттенок стимула и фона задаётся D; из «🎨 Цвета и яркость» берётся яркость (контраст). «Яркость %» кадра — множитель к базовой (100 % = как задано). Цвета ниже — чипы предпросмотра. Одинаковый D у стимула и фона = одинаковый цвет, стимул не виден.</div>
-        <label style="display:block;margin-bottom:6px;"><input type="checkbox" id="dyn-enabled" ${active ? 'checked' : ''}> Живой стимул активен</label>
-        <div id="dyn-settings" style="display:${active ? 'block' : 'none'};margin-top:6px;">
-            <label>Режим</label><select id="dyn-mode">
-                <option value="smooth" ${fr.mode !== 'jump' ? 'selected' : ''}>Плавно</option>
-                <option value="jump" ${fr.mode === 'jump' ? 'selected' : ''}>Скачками</option></select>
-            <label>Шаг (D)</label><select id="dyn-step">${stepSel}</select>
-            <label>Стимул: начальный D <span id="dyn-sw-stim-start" style="display:inline-block;width:26px;height:10px;border:1px solid #000;vertical-align:middle;margin-left:4px;background:#000"></span></label><input type="number" id="dyn-stim-start" value="${stim.startD ?? 0}" min="0" max="2" step="0.1">
-            <label>Стимул: конечный D <span id="dyn-sw-stim-end" style="display:inline-block;width:26px;height:10px;border:1px solid #000;vertical-align:middle;margin-left:4px;background:#000"></span></label><input type="number" id="dyn-stim-end" value="${stim.endD ?? 0}" min="0" max="2" step="0.1">
-            <label>Стимул: яркость (%)</label><div style="display:flex;gap:4px;"><input type="number" id="dyn-stim-bright-start" value="${stim.startBright ?? 100}" min="0" max="100"><input type="number" id="dyn-stim-bright-end" value="${stim.endBright ?? 100}" min="0" max="100"></div>
-            <label>Фон: начальный D <span id="dyn-sw-bg-start" style="display:inline-block;width:26px;height:10px;border:1px solid #000;vertical-align:middle;margin-left:4px;background:#000"></span></label><input type="number" id="dyn-bg-start" value="${bg.startD ?? 0}" min="0" max="2" step="0.1">
-            <label>Фон: конечный D <span id="dyn-sw-bg-end" style="display:inline-block;width:26px;height:10px;border:1px solid #000;vertical-align:middle;margin-left:4px;background:#000"></span></label><input type="number" id="dyn-bg-end" value="${bg.endD ?? 0}" min="0" max="2" step="0.1">
-            <label>Фон: яркость (%)</label><div style="display:flex;gap:4px;"><input type="number" id="dyn-bg-bright-start" value="${bg.startBright ?? 100}" min="0" max="100"><input type="number" id="dyn-bg-bright-end" value="${bg.endBright ?? 100}" min="0" max="100"></div>
+        <h3 style="color:#fde047;border-color:#eab308;">🎨 Цвет, яркость и динамика</h3>
+        <div style="font-size:11px;color:#9ca3af;margin-bottom:6px;"><b>⚪ Белый</b> и <b>⚫ Чёрный</b> — первые в списке и не привязаны к диоптриям; дальше шкала LCA: <b>0.0 D = красный (≈670 нм)</b> … <b>2.0 D = сине-фиолетовый (≈423 нм)</b>. <b>«Динамика» снята</b> — статично показаны стартовые значения; <b>включена</b> — они анимируются к конечным. Одинаковый D у стимула и фона = стимул не виден (различие — яркостью/масштабом).</div>
+        <label style="display:block;margin-bottom:6px;font-weight:bold;"><input type="checkbox" id="dyn-enabled" ${active ? 'checked' : ''}> ⚡ Динамика (живой стимул)</label>
+        <div id="dyn-settings" style="margin-top:6px;">
+            <div style="font-size:10px;color:#fde047;margin-bottom:4px;">Старт — этот вид показан и без динамики</div>
+            <label>Стимул: цвет / D старт ${dynSwatch('dyn-sw-stim-start', stim.startD ?? 0)}</label>${dynColorSelect('dyn-stim-start', stim.startD ?? 0)}
+            <label>Стимул: масштаб (%)</label><input type="number" id="dyn-stim-size-start" value="${stim.startSize ?? 100}" min="10" max="300" step="5">
+            <label>Стимул: яркость (%)</label><input type="number" id="dyn-stim-bright-start" value="${sb}" min="0" max="100" step="1">
+            <label>Фон: цвет / D старт ${dynSwatch('dyn-sw-bg-start', bg.startD ?? 0)}</label>${dynColorSelect('dyn-bg-start', bg.startD ?? 0)}
+            <label>Фон: яркость (%)</label><input type="number" id="dyn-bg-bright-start" value="${bb}" min="0" max="100" step="1">
+            <label style="margin-top:8px;border-top:1px dashed #eab308;padding-top:8px;display:block;">Контраст стимул/фон (%)</label>
+            <input type="range" id="inp-contrast" min="-100" max="100" step="1" value="${c}" style="width:100%;">
+            <div style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8;margin-top:-4px;"><span>−100</span><span id="inp-contrast-val">${c}</span><span>+100</span></div>
+            <label>Базовая яркость (%)</label><input type="number" id="inp-base-brightness" value="${base}" min="0" max="100" step="1">
+            <div id="inp-contrast-hint" style="font-size:10px;color:#fde047;margin-top:4px;">Стимул ${sb}% · Фон ${bb}%${sb === bb ? ' · изолюминантно' : ''}</div>
+            <div id="dyn-anim" style="margin-top:8px;border-top:1px dashed #8b5cf6;padding-top:6px;opacity:${active ? '1' : '0.5'};">
+                <div style="font-size:10px;color:#a78bfa;margin-bottom:4px;">Анимация (работает при включённой «Динамике»; цвета можно задать заранее)</div>
+                <div style="font-size:10px;color:#a78bfa;margin:4px 0;">Тайминги кадра (с)</div>
+                <label>Задержка 1 — пауза перед стартом</label><input type="number" id="dyn-delay1" value="${secs(lc.delay1, 0)}" min="0" step="0.1" ${dis}>
+                <label>Показ — длительность перехода</label><input type="number" id="dyn-duration" value="${secs(lc.duration, 5)}" min="0.1" step="0.1" ${dis}>
+                <label>Ожидание ответа</label><input type="number" id="dyn-response" value="${secs(lc.responseTime, 0)}" min="0" step="0.1" ${dis}>
+                <label>Задержка 2 — пауза после кадра</label><input type="number" id="dyn-delay2" value="${secs(lc.delay2, 0)}" min="0" step="0.1" ${dis}>
+                <label style="margin-top:6px;display:block;">Шаг (D)</label><select id="dyn-step" ${dis}>${stepSel}</select>
+                <label>Режим</label><select id="dyn-mode" ${dis}>
+                    <option value="smooth" ${fr.mode !== 'jump' ? 'selected' : ''}>Плавно</option>
+                    <option value="jump" ${fr.mode === 'jump' ? 'selected' : ''}>Скачками</option></select>
+                <label>Стимул: цвет / D конец ${dynSwatch('dyn-sw-stim-end', stim.endD ?? 2)}</label>${dynColorSelect('dyn-stim-end', stim.endD ?? 2)}
+                <label>Стимул: масштаб конец (%)</label><input type="number" id="dyn-stim-size-end" value="${stim.endSize ?? 100}" min="10" max="300" step="5" ${dis}>
+                <label>Стимул: яркость конец (%)</label><input type="number" id="dyn-stim-bright-end" value="${stim.endBright ?? 100}" min="0" max="100" step="1" ${dis}>
+                <label>Фон: цвет / D конец ${dynSwatch('dyn-sw-bg-end', bg.endD ?? 2)}</label>${dynColorSelect('dyn-bg-end', bg.endD ?? 2)}
+                <label>Фон: яркость конец (%)</label><input type="number" id="dyn-bg-bright-end" value="${bg.endBright ?? 100}" min="0" max="100" step="1" ${dis}>
+            </div>
+            <div id="dyn-mode-hint" style="font-size:10px;color:#a78bfa;margin-top:6px;">${active ? 'Анимация включена: старт → конец' : 'Статичный показ стартовых значений'}</div>
         </div></div>`;
     }
 
@@ -154,24 +305,10 @@
             <option value="LANDOLT" ${node.stimType === 'LANDOLT' ? 'selected' : ''}>Кольцо Ландольта</option></select>`;
         html += `</div>`;
 
-        // --- ЦВЕТА ---
-        html += '<div class="panel-section" style="background:#1a1a0a;border-color:#eab308;">';
-        html += '<h3 style="color:#fde047;border-color:#eab308;">🎨 Цвета и яркость</h3>';
-        html += `<label>Цвет стимула</label><input type="color" id="inp-color" value="${rgbToHex(node.stimR, node.stimG, node.stimB)}">`;
-        html += `<label>Цвет фона</label><input type="color" id="inp-bg" value="${rgbToHex(node.bgR, node.bgG, node.bgB)}">`;
-        html += `<label>Яркость стимула (%)</label><input type="number" id="inp-stim-brightness" value="${node.stimBrightness ?? 100}" min="0" max="100" step="1">`;
-        html += `<label>Яркость фона (%)</label><input type="number" id="inp-bg-brightness" value="${node.bgBrightness ?? 100}" min="0" max="100" step="1">`;
-        // --- КОНТРАСТ: соотношение яркостей стимула и фона (живьём правит два поля выше) ---
-        const _sbCur = clampBright(node.stimBrightness ?? 100);
-        const _bbCur = clampBright(node.bgBrightness ?? 100);
-        const _cCur = contrastFromBrightness(_sbCur, _bbCur);
-        const _baseCur = clampBright((_sbCur + _bbCur) / 2);
-        html += `<label style="margin-top:8px;border-top:1px dashed #eab308;padding-top:8px;display:block;">Контраст стимул/фон (%)</label>`;
-        html += `<input type="range" id="inp-contrast" min="-100" max="100" step="1" value="${_cCur}" style="width:100%;">`;
-        html += `<div style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8;margin-top:-4px;"><span>−100</span><span id="inp-contrast-val">${_cCur}</span><span>+100</span></div>`;
-        html += `<label>Базовая яркость (%)</label><input type="number" id="inp-base-brightness" value="${_baseCur}" min="0" max="100" step="1">`;
-        html += `<div id="inp-contrast-hint" style="font-size:10px;color:#fde047;margin-top:4px;">Стимул ${_sbCur}% · Фон ${_bbCur}%${_sbCur === _bbCur ? ' · изолюминантно' : ''}</div>`;
-        html += '</div>';
+        // --- ВИД СТИМУЛА: цвет (шкала D), яркость, масштаб, динамика ---
+        // Блок «🎨 Цвета и яркость» удалён: он дублировал эти параметры и спорил с ЖС.
+        // Единственный владелец вида стимула — секция «Цвет, яркость и динамика».
+        html += renderDynamicInspectorSection(node);
 
         // --- ОСТРОТА ---
         let acOpts = '';
@@ -231,9 +368,6 @@
         html += '<h3 style="color:#4ade80;border-color:#22c55e;">📈 Сценарий</h3>';
         html += `<label>Серий всего</label><input type="number" id="inp-series-count" value="${node.seriesCount || 10}" min="1" max="50"></div>`;
 
-        // --- АНИМАЦИЯ (ЖС) ---
-        html += renderDynamicInspectorSection(node);
-
         html += '</div>'; // конец insp-cols
 
         // НИЖНЯЯ КНОПКА ПРИМЕНИТЬ
@@ -241,93 +375,67 @@
 
         inspectorEl.innerHTML = html;
 
-        // === ПРИВЯЗКА АНИМАЦИИ (ЖС) ===
-        setTimeout(() => {
+        // === «Цвет, яркость и динамика»: блокировка анимации + живой цвет по D ===
+        // Привязка синхронная: поля уже в DOM после `inspectorEl.innerHTML = html`,
+        // иначе первые события (быстрая правка сразу после открытия) терялись.
+        (() => {
             const dynCb = document.getElementById('dyn-enabled');
-            const settings = document.getElementById('dyn-settings');
-            const endSel = '#dyn-stim-end, #dyn-bg-end, #dyn-stim-bright-end, #dyn-bg-bright-end, #dyn-step, #dyn-mode';
+            if (!dynCb) return;
+            const animBox = document.getElementById('dyn-anim');
+            const modeHint = document.getElementById('dyn-mode-hint');
+            // Цвета старт/конец НЕ блокируются «Динамикой»: их можно задать заранее,
+            // они вступают в силу при включении анимации. Блокируются только
+            // «исполнительные» поля конечного кадра (масштаб/яркость/тайминги/шаг/режим).
+            const endSel = '#dyn-stim-size-end, #dyn-stim-bright-end, #dyn-bg-bright-end, ' +
+                '#dyn-step, #dyn-mode, #dyn-delay1, #dyn-duration, #dyn-response, #dyn-delay2';
             const updateLock = () => {
-                const isActive = dynCb && dynCb.checked;
-                if (settings) settings.style.display = isActive ? 'block' : 'none';
-                inspectorEl.querySelectorAll(endSel).forEach((el) => {
-                    el.disabled = !isActive;
-                    el.style.opacity = isActive ? '1' : '0.5';
-                    el.style.pointerEvents = isActive ? 'auto' : 'none';
-                });
+                const isActive = dynCb.checked === true;
+                // Снятая «Динамика» = статичный показ стартовых значений:
+                // конечные значения, шаг и режим недоступны, но остаются видимыми.
+                inspectorEl.querySelectorAll(endSel).forEach((el) => { el.disabled = !isActive; });
+                if (animBox) animBox.style.opacity = isActive ? '1' : '0.5';
+                if (modeHint) {
+                    modeHint.textContent = isActive
+                        ? 'Анимация включена: старт → конец'
+                        : 'Статичный показ стартовых значений';
+                }
             };
-            if (dynCb) dynCb.addEventListener('change', updateLock);
+            dynCb.addEventListener('change', updateLock);
             updateLock();
-        }, 100);
-        // === КОНЕЦ ПРИВЯЗКИ АНИМАЦИИ ===
-        // === ЖИВОЙ ПРОСМОТР ЦВЕТА ПО D (физиологическая шкала LCA) ===
-        setTimeout(() => {
+
+            // Чипы предпросмотра: D → λ → цвет (единая шкала LCA из ядра)
             const VC = window.VissortCore;
-            if (!VC || typeof VC.getColorByD !== 'function') return;
             const pairs = [
                 ['dyn-stim-start', 'dyn-sw-stim-start'],
                 ['dyn-stim-end', 'dyn-sw-stim-end'],
                 ['dyn-bg-start', 'dyn-sw-bg-start'],
                 ['dyn-bg-end', 'dyn-sw-bg-end']
             ];
-            const paint = () => {
-                pairs.forEach(([fieldId, swId]) => {
-                    const f = document.getElementById(fieldId);
-                    const sw = document.getElementById(swId);
-                    if (!f || !sw) return;
-                    const D = Math.max(0, Math.min(2, parseFloat(f.value) || 0));
-                    const c = VC.getColorByD(D);
-                    const nm = Math.round(VC.defocusToWavelength(D));
-                    sw.style.background = `rgb(${c.r},${c.g},${c.b})`;
-                    sw.title = `${D.toFixed(1)} D ≈ ${nm} нм`;
-                });
-            };
-            pairs.forEach(([fieldId]) => {
-                const f = document.getElementById(fieldId);
-                if (f) f.addEventListener('input', paint);
-            });
-            paint();
-        }, 120);
-        // === БЛОКИРОВКА КОНЕЧНЫХ ПОЛЕЙ ЖС (ПРОСТОЙ ФИКС) ===
-        setTimeout(() => {
-            const dynCb = document.getElementById('dyn-enabled');
-            if (!dynCb) return;
-
-            const updateLock = () => {
-                const isActive = dynCb.checked;
-
-                // 1. Снимаем блокировку и серость со ВСЕХ полей ЖС
-                inspectorEl.querySelectorAll('#dyn-stimulus-editor-root input, #dyn-stimulus-editor-root select').forEach(el => {
-                    el.disabled = false;
-                    el.style.opacity = '1';
-                    el.style.pointerEvents = 'auto';
-                    let p = el.parentElement;
-                    while (p && p !== inspectorEl) {
-                        p.style.opacity = '1';
-                        p.style.pointerEvents = 'auto';
-                        p = p.parentElement;
-                    }
-                });
-
-                // 2. Если ЖС выключен — блокируем ТОЛЬКО конечные поля
-                if (!isActive) {
-                    const endFields = inspectorEl.querySelectorAll(
-                        '.dyn-stim-end, .dyn-bg-end, ' +
-                        '.dyn-stim-bright-end, .dyn-bg-bright-end, ' +
-                        '.dyn-step, .dyn-mode'
-                    );
-                    endFields.forEach(el => {
-                        el.disabled = true;
-                        el.style.opacity = '0.5';
-                        el.style.pointerEvents = 'none';
-                        // Но НЕ трогаем родителя! (чтобы не затемнить начальные)
+            if (VC && typeof VC.getColorByD === 'function') {
+                const paint = () => {
+                    pairs.forEach(([fieldId, swId]) => {
+                        const f = document.getElementById(fieldId);
+                        const sw = document.getElementById(swId);
+                        if (!f || !sw) return;
+                        const raw = f.value;
+                        const token = isDToken(raw);
+                        const D = token ? raw : Math.max(0, Math.min(2, parseFloat(raw) || 0));
+                        const c = VC.getColorByD(D);
+                        sw.style.background = `rgb(${c.r},${c.g},${c.b})`;
+                        sw.title = token
+                            ? (raw === 'white' ? 'Белый — вне шкалы D' : 'Чёрный — вне шкалы D')
+                            : `${D.toFixed(1)} D ≈ ${Math.round(VC.defocusToWavelength(D))} нм`;
                     });
-                }
-            };
-
-            updateLock();
-            dynCb.addEventListener('change', updateLock);
-        }, 100);
-        // === КОНЕЦ БЛОКИРОВКИ ===
+                };
+                pairs.forEach(([fieldId]) => {
+                    const f = document.getElementById(fieldId);
+                    if (!f) return;
+                    f.addEventListener('input', paint);
+                    f.addEventListener('change', paint);
+                });
+                paint();
+            }
+        })();
 
         // === ЗАЩИТА ГАЛОЧКИ "ОЖИДАТЬ ОТВЕТЫ" ===
         const forceShowActive = () => {
@@ -375,8 +483,9 @@
     }
 
     // ==================== КОНТРАСТ (соотношение яркостей) ====================
-    // Ползунок контраста живьём пересчитывает поля «Яркость стимула/фона».
-    // Ядро и плеер не меняются: они уже читают node.stimBrightness / node.bgBrightness.
+    // Ползунок контраста живьём пересчитывает поля «Яркость %» стимула и фона
+    // в секции «Цвет, яркость и динамика» (стартовые яркости).
+    // При включённой «Динамике» старт берётся как есть (без скрытых множителей).
     function clampBright(v) {
         const n = Number(v);
         if (!Number.isFinite(n)) return 100;
@@ -392,8 +501,8 @@
     function bindContrastControls() {
         const slider = document.getElementById('inp-contrast');
         const baseInp = document.getElementById('inp-base-brightness');
-        const stimInp = document.getElementById('inp-stim-brightness');
-        const bgInp = document.getElementById('inp-bg-brightness');
+        const stimInp = document.getElementById('dyn-stim-bright-start') || document.getElementById('inp-stim-brightness');
+        const bgInp = document.getElementById('dyn-bg-bright-start') || document.getElementById('inp-bg-brightness');
         const valEl = document.getElementById('inp-contrast-val');
         const hintEl = document.getElementById('inp-contrast-hint');
         if (!slider || !baseInp || !stimInp || !bgInp) return;
@@ -693,17 +802,8 @@
         if (v('inp-adaptive-acuity')) node.adaptiveAcuity = v('inp-adaptive-acuity').checked;
         if (v('inp-series-size')) node.seriesSize = Math.max(1, parseInt(v('inp-series-size').value) || 6);
         if (v('inp-series-threshold')) node.seriesThreshold = Math.max(1, parseInt(v('inp-series-threshold').value) || 4);
-        if (v('inp-color')) { const c = hexToRgb(v('inp-color').value); node.stimR = c.r; node.stimG = c.g; node.stimB = c.b; }
-        if (v('inp-bg')) { const c = hexToRgb(v('inp-bg').value); node.bgR = c.r; node.bgG = c.g; node.bgB = c.b; }
-        // ВАЖНО: parseInt('0') || 100 даёт 100 — нулевую яркость нельзя было сохранить
-        if (v('inp-stim-brightness')) {
-            const n = parseInt(v('inp-stim-brightness').value, 10);
-            node.stimBrightness = Math.max(0, Math.min(100, Number.isFinite(n) ? n : 100));
-        }
-        if (v('inp-bg-brightness')) {
-            const n = parseInt(v('inp-bg-brightness').value, 10);
-            node.bgBrightness = Math.max(0, Math.min(100, Number.isFinite(n) ? n : 100));
-        }
+        // Вид стимула (цвет по D, яркость, масштаб) задаётся только в секции
+        // «🎨 Цвет, яркость и динамика» — отдельных пикеров цвета больше нет.
         if (v('inp-random-pos')) node.singleRandomPos = v('inp-random-pos').checked;
         if (v('inp-grid-enabled')) node.singleGridEnabled = v('inp-grid-enabled').checked;
         if (v('inp-grid-x')) node.singleGridX = Math.max(1, Math.min(10, parseInt(v('inp-grid-x').value) || 3));
@@ -725,25 +825,78 @@
         if (vp('inp-df-enabled')) node.dfEnabled = vp('inp-df-enabled').checked;
         if (vp('inp-blink-enabled')) node.blinkEnabled = vp('inp-blink-enabled').checked;
 
-        // === АНИМАЦИЯ (ЖС) ===
+        // === ВИД СТИМУЛА: стартовые значения → узел (статика и база анимации) ===
         const dyn = node.params.stimulusDynamic;
         if (!Array.isArray(dyn.frames) || dyn.frames.length === 0) {
-            dyn.frames = [{ lifecycle: { delay1: 0, duration: 5, responseTime: 0, delay2: 0 }, stim: {}, bg: {}, repeats: 1, step: 0.1, mode: 'smooth' }];
+            const seed = seedFromNodeColors(node);
+            // Стартовый масштаб кадра = текущий масштаб узла (см. updateInspector)
+            const startScale = node.stimSizeScale != null ? node.stimSizeScale : 100;
+            dyn.frames = [{
+                lifecycle: { delay1: 0, duration: 5, responseTime: 0, delay2: 0 },
+                stim: {
+                    startD: seed.stimD, endD: defaultEndD(seed.stimD),
+                    startBright: seed.stimBright, endBright: seed.stimBright,
+                    startSize: startScale, endSize: startScale
+                },
+                bg: { startD: seed.bgD, endD: seed.bgD, startBright: seed.bgBright, endBright: seed.bgBright },
+                repeats: 1, step: 0.1, mode: 'smooth'
+            }];
         }
         const fr = dyn.frames[0];
         if (!fr.stim) fr.stim = {};
         if (!fr.bg) fr.bg = {};
+        if (!fr.lifecycle) fr.lifecycle = { delay1: 0, duration: 5, responseTime: 0, delay2: 0 };
+        // parseFloat('0') || 100 давало 100 — нулевую яркость нельзя было сохранить
+        const pct = (raw, def) => {
+            const n = parseFloat(raw);
+            return Math.max(0, Math.min(100, Number.isFinite(n) ? n : def));
+        };
+        // D: шаг шкалы (число 0…2) либо вне-шкальный токен 'white'/'black'
+        const dp = (raw, def) => {
+            if (isDToken(raw)) return raw;
+            const n = parseFloat(raw);
+            return Math.max(0, Math.min(2, Number.isFinite(n) ? Math.round(n * 10) / 10 : def));
+        };
+        const scale = (raw, def) => {
+            const n = parseFloat(raw);
+            return Math.max(10, Math.min(300, Number.isFinite(n) ? n : def));
+        };
+        const secs = (raw, def, min) => {
+            const n = parseFloat(raw);
+            return Math.max(min, Number.isFinite(n) ? n : def);
+        };
         if (v('dyn-mode')) fr.mode = v('dyn-mode').value;
         if (v('dyn-step')) fr.step = parseFloat(v('dyn-step').value) || 0.1;
-        if (v('dyn-stim-start')) fr.stim.startD = Math.max(0, Math.min(2, parseFloat(v('dyn-stim-start').value) || 0));
-        if (v('dyn-stim-end')) fr.stim.endD = Math.max(0, Math.min(2, parseFloat(v('dyn-stim-end').value) || 0));
-        if (v('dyn-stim-bright-start')) fr.stim.startBright = Math.max(0, Math.min(100, parseFloat(v('dyn-stim-bright-start').value) || 100));
-        if (v('dyn-stim-bright-end')) fr.stim.endBright = Math.max(0, Math.min(100, parseFloat(v('dyn-stim-bright-end').value) || 100));
-        if (v('dyn-bg-start')) fr.bg.startD = Math.max(0, Math.min(2, parseFloat(v('dyn-bg-start').value) || 0));
-        if (v('dyn-bg-end')) fr.bg.endD = Math.max(0, Math.min(2, parseFloat(v('dyn-bg-end').value) || 0));
-        if (v('dyn-bg-bright-start')) fr.bg.startBright = Math.max(0, Math.min(100, parseFloat(v('dyn-bg-bright-start').value) || 100));
-        if (v('dyn-bg-bright-end')) fr.bg.endBright = Math.max(0, Math.min(100, parseFloat(v('dyn-bg-bright-end').value) || 100));
+        // Тайминги кадра (сек): задержка 1 / показ / ожидание ответа / задержка 2
+        if (v('dyn-delay1')) fr.lifecycle.delay1 = secs(v('dyn-delay1').value, 0, 0);
+        if (v('dyn-duration')) fr.lifecycle.duration = secs(v('dyn-duration').value, 5, 0.1);
+        if (v('dyn-response')) fr.lifecycle.responseTime = secs(v('dyn-response').value, 0, 0);
+        if (v('dyn-delay2')) fr.lifecycle.delay2 = secs(v('dyn-delay2').value, 0, 0);
+        if (v('dyn-stim-start')) fr.stim.startD = dp(v('dyn-stim-start').value, 'white');
+        if (v('dyn-stim-end')) fr.stim.endD = dp(v('dyn-stim-end').value, 2);
+        if (v('dyn-stim-size-start')) fr.stim.startSize = scale(v('dyn-stim-size-start').value, 100);
+        if (v('dyn-stim-size-end')) fr.stim.endSize = scale(v('dyn-stim-size-end').value, 100);
+        if (v('dyn-stim-bright-start')) fr.stim.startBright = pct(v('dyn-stim-bright-start').value, 100);
+        if (v('dyn-stim-bright-end')) fr.stim.endBright = pct(v('dyn-stim-bright-end').value, 100);
+        if (v('dyn-bg-start')) fr.bg.startD = dp(v('dyn-bg-start').value, 'black');
+        if (v('dyn-bg-end')) fr.bg.endD = dp(v('dyn-bg-end').value, 'black');
+        if (v('dyn-bg-bright-start')) fr.bg.startBright = pct(v('dyn-bg-bright-start').value, 100);
+        if (v('dyn-bg-bright-end')) fr.bg.endBright = pct(v('dyn-bg-bright-end').value, 100);
         dyn.framesCount = dyn.frames.length;
+
+        // Цвет узла = цвет стартового D по единой шкале LCA: так статика, превью,
+        // граф и генератор видят ровно тот вид, что задан в меню (второго источника нет).
+        const VC = window.VissortCore;
+        const stimD = fr.stim.startD, bgD = fr.bg.startD;
+        if (VC && typeof VC.getColorByD === 'function') {
+            const sc = VC.getColorByD(stimD, 100);
+            node.stimR = sc.r; node.stimG = sc.g; node.stimB = sc.b;
+            const bc = VC.getColorByD(bgD, 100);
+            node.bgR = bc.r; node.bgG = bc.g; node.bgB = bc.b;
+        }
+        node.stimBrightness = clampBright(fr.stim.startBright ?? 100);
+        node.bgBrightness = clampBright(fr.bg.startBright ?? 100);
+        node.stimSizeScale = fr.stim.startSize ?? 100;
     }
 
     window.AppInspector = {
@@ -751,7 +904,8 @@
         updateStimulusInspector, updateLogicInspector,
         updateCompareInspector, updateReadingInspector,
         initInspectorEvents, applyInspectorChanges, applyStimulusInspectorChanges,
-        bindContrastControls, contrastFromBrightness
+        bindContrastControls, contrastFromBrightness,
+        nearestPhysioD, brightnessForD
     };
 
     const observer = new MutationObserver(() => {

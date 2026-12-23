@@ -69,8 +69,8 @@ test.describe('Контраст стимул/фон — инспектор', () 
     test('ползунок контраста пересчитывает яркости стимула и фона', async ({ page }) => {
         await setInput(page, 'inp-contrast', 50);
         const v = await page.evaluate(() => ({
-            stim: document.getElementById('inp-stim-brightness').value,
-            bg: document.getElementById('inp-bg-brightness').value,
+            stim: document.getElementById('dyn-stim-bright-start').value,
+            bg: document.getElementById('dyn-bg-bright-start').value,
             shown: document.getElementById('inp-contrast-val').textContent,
             hint: document.getElementById('inp-contrast-hint').textContent
         }));
@@ -85,8 +85,8 @@ test.describe('Контраст стимул/фон — инспектор', () 
     test('контраст -100% даёт тёмный стимул на светлом фоне', async ({ page }) => {
         await setInput(page, 'inp-contrast', -100);
         const v = await page.evaluate(() => ({
-            stim: document.getElementById('inp-stim-brightness').value,
-            bg: document.getElementById('inp-bg-brightness').value,
+            stim: document.getElementById('dyn-stim-bright-start').value,
+            bg: document.getElementById('dyn-bg-bright-start').value,
             hint: document.getElementById('inp-contrast-hint').textContent
         }));
         expect(v.stim).toBe('0');
@@ -108,8 +108,8 @@ test.describe('Контраст стимул/фон — инспектор', () 
     });
 
     test('ручная правка яркостей синхронизирует ползунок и базовую', async ({ page }) => {
-        await setInput(page, 'inp-stim-brightness', 100);
-        await setInput(page, 'inp-bg-brightness', 25);
+        await setInput(page, 'dyn-stim-bright-start', 100);
+        await setInput(page, 'dyn-bg-bright-start', 25);
         const v = await page.evaluate(() => ({
             slider: document.getElementById('inp-contrast').value,
             base: document.getElementById('inp-base-brightness').value,
@@ -120,7 +120,7 @@ test.describe('Контраст стимул/фон — инспектор', () 
         expect(v.base).toBe('63');
         expect(v.hint).not.toContain('изолюминантно');
 
-        await setInput(page, 'inp-bg-brightness', 100);
+        await setInput(page, 'dyn-bg-bright-start', 100);
         const eq = await page.evaluate(() => ({
             slider: document.getElementById('inp-contrast').value,
             hint: document.getElementById('inp-contrast-hint').textContent

@@ -364,21 +364,20 @@ function playStimulusNodeSeries(node) {
     if (node.singleStimDynamicEnabled && node.singleStimColor1 && !node.singleCircleEnabled)
         sc = node.singleStimColor1;
     let svgData;
-    if (node.singleCircleEnabled) svgData = getCircleStimulusSVG(node, eff);
-    else
-        svgData = getStimulusSVG(
-            {
-                stimType: node.stimType || 'LETTER_E',
-                stimDirection: dir,
-                stimR: sc.r,
-                stimG: sc.g,
-                stimB: sc.b,
-                bgR: node.bgR || 0,
-                bgG: node.bgG || 0,
-                bgB: node.bgB || 0
-            },
-            eff
-        );
+    // Тот же вид, что у статичного показа: масштаб (node.stimSizeScale), яркость и
+    // параметры круга берём из узла — иначе «Масштаб %» работал только в ЖС,
+    // а при её включении размер стимула скачком менялся.
+    const stimNode = Object.assign({}, node, {
+        stimType: node.stimType || 'LETTER_E',
+        stimDirection: dir,
+        stimR: sc.r,
+        stimG: sc.g,
+        stimB: sc.b,
+        bgR: node.bgR || 0,
+        bgG: node.bgG || 0,
+        bgB: node.bgB || 0
+    });
+    svgData = getStimulusSVG(stimNode, eff);
     if (node.dfEnabled) {
         const frame = buildDefocusFrame(node, eff, svgData.html, dir);
         if (frame) {

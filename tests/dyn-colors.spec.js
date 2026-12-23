@@ -96,6 +96,22 @@ async function playAndReadColors(page) {
 
 const rgbStr = (c) => `rgb(${c.r},${c.g},${c.b})`;
 
+// Запускает плеер и возвращает фактическую ширину нарисованного SVG (px)
+async function playAndReadStimSize(page) {
+    await page.evaluate(() => {
+        window.AppState.nodes.forEach((n) => {
+            n.isStart = true;
+            n.isActive = true;
+        });
+    });
+    await page.click('#btn-player');
+    await page.waitForTimeout(900);
+    return page.evaluate(() => {
+        const svg = document.querySelector('#stim svg');
+        return svg ? Math.round(svg.getBoundingClientRect().width) : 0;
+    });
+}
+
 
 test.describe('ЖС — цвета по шкале диоптрий (LCA: 0 D = 670 нм, 2 D = 423 нм)', () => {
     test.beforeEach(async ({ page }) => {
@@ -127,28 +143,30 @@ test.describe('ЖС — цвета по шкале диоптрий (LCA: 0 D = 
         expect(last.b).toBeGreaterThan(last.r);
     });
 
-    test('D = 0 рисует красный шаг шкалы (670 нм), а не цвет узла', async ({ page }) => {
+    test('D = 0 рисует красный шаг шкалы (670 нм) — и на экране, и в цвете узла', async ({ page }) => {
         const table = await page.evaluate(() => window.VissortCore.colorTable);
-        const node = await activeNode(page);
 
-        await page.check('#dyn-enabled');
         await setFields(page, {
             'dyn-stim-start': 0,
             'dyn-stim-end': 0,
-            'dyn-bg-start': 0,
-            'dyn-bg-end': 0
+            'dyn-stim-bright-start': 100,
+            'dyn-bg-start': 1,
+            'dyn-bg-end': 1,
+            'dyn-bg-bright-start': 100
         });
         await page.click('#inp-apply');
         await page.waitForTimeout(300);
 
+        // «Динамика» снята, но цвет узла всё равно выводится из стартового D:
+        // второго источника цвета (пикеров) больше нет.
+        const node = await activeNode(page);
+        expect({ r: node.stimR, g: node.stimG, b: node.stimB }).toEqual(table[0]);
+
         const shown = await playAndReadColors(page);
 
-        // И стимул, и фон — цвет шага 0.0 D (670 нм, ≈ rgb(181,0,0))
+        // Стимул — шаг 0.0 D (670 нм, ≈ rgb(181,0,0)), фон — шаг 1.0 D (≈ 506 нм)
         expect(shown.fill).toBe(rgbStr(table[0]));
-        expect(shown.bg).toBe(rgbStr(table[0]));
-        // Баг «красный на красном» возникал из-за цвета узла, а не из-за шкалы:
-        // белый стимул узла в ЖС не попадает
-        expect(shown.fill).not.toBe(rgbStr({ r: node.stimR, g: node.stimG, b: node.stimB }));
+        expect(shown.bg).toBe(rgbStr(table[10]));
     });
 
     test('D = 2 даёт сине-фиолетовый шаг (423 нм), а не прежний «чистый синий»', async ({ page }) => {
@@ -157,7 +175,10 @@ test.describe('ЖС — цвета по шкале диоптрий (LCA: 0 D = 
         await page.check('#dyn-enabled');
         await setFields(page, {
             'dyn-stim-start': 2,
-            'dyn-stim-end': 2
+            'dyn-stim-end': 2,
+            'dyn-stim-bright-start': 100,
+            'dyn-bg-start': 1,
+            'dyn-bg-end': 1
         });
         await page.click('#inp-apply');
         await page.waitForTimeout(300);
@@ -170,7 +191,7 @@ test.describe('ЖС — цвета по шкале диоптрий (LCA: 0 D = 
         expect(table[20].r).toBeGreaterThan(0);
     });
 
-    test('«Яркость %» кадра — множитель к базовой яркости, оттенок не меняется', async ({ page }) => {
+    test('«Яркость %» кадра абсолютна: 50 % = половина цвета шкалы, без скрытых множителей', async ({ page }) => {
         const table = await page.evaluate(() => window.VissortCore.colorTable);
 
         await page.check('#dyn-enabled');
@@ -178,10 +199,14 @@ test.describe('ЖС — цвета по шкале диоптрий (LCA: 0 D = 
             'dyn-stim-start': 0,
             'dyn-stim-end': 0,
             'dyn-stim-bright-start': 50,
-            'dyn-stim-bright-end': 50
+            'dyn-stim-bright-end': 50,
+            'dyn-bg-start': 1
         });
         await page.click('#inp-apply');
         await page.waitForTimeout(300);
+
+        const node = await activeNode(page);
+        expect(node.stimBrightness).toBe(50);
 
         const shown = await playAndReadColors(page);
 
@@ -194,31 +219,29 @@ test.describe('ЖС — цвета по шкале диоптрий (LCA: 0 D = 
         );
     });
 
-    test('цвет узла не влияет на оттенок ЖС — только яркость узла', async ({ page }) => {
+    test('цвет узла полностью выводится из D — ручных пикеров больше нет', async ({ page }) => {
         const table = await page.evaluate(() => window.VissortCore.colorTable);
 
-        // Красим стимул узла в зелёный и снижаем базовую яркость до 50 %
-        await setFields(page, { 'inp-color': '#00ff00', 'inp-stim-brightness': 50, 'inp-bg-brightness': 100 });
+        // Блок «🎨 Цвета и яркость» удалён: единственный владелец вида — меню ЖС
+        expect(await page.locator('#inp-color').count()).toBe(0);
+        expect(await page.locator('#inp-bg').count()).toBe(0);
 
-        await page.check('#dyn-enabled');
-        await setFields(page, {
-            'dyn-stim-start': 0,
-            'dyn-stim-end': 0
+        // Даже «свой» зелёный в узле будет перезаписан цветом шкалы при «Применить»
+        await page.evaluate(() => {
+            const st = window.AppState;
+            const n = st.nodes.find((x) => x.id === st.activeNodeId) || st.nodes[0];
+            n.stimR = 0; n.stimG = 255; n.stimB = 0;
         });
+
+        await setFields(page, { 'dyn-stim-start': 1, 'dyn-stim-end': 1, 'dyn-stim-bright-start': 100, 'dyn-bg-start': 1 });
         await page.click('#inp-apply');
         await page.waitForTimeout(300);
 
-        const shown = await playAndReadColors(page);
+        const node = await activeNode(page);
+        expect({ r: node.stimR, g: node.stimG, b: node.stimB }).toEqual(table[10]);
 
-        // Оттенок — из шкалы D (красный 670 нм), яркость — базовая 50 %
-        expect(shown.fill).toBe(
-            rgbStr({
-                r: Math.round(table[0].r * 0.5),
-                g: Math.round(table[0].g * 0.5),
-                b: Math.round(table[0].b * 0.5)
-            })
-        );
-        expect(shown.fill).not.toBe('rgb(0,128,0)');
+        const shown = await playAndReadColors(page);
+        expect(shown.fill).toBe(rgbStr(table[10]));
     });
 
     test('чипы предпросмотра у полей D показывают цвет шага шкалы', async ({ page }) => {
@@ -244,5 +267,284 @@ test.describe('ЖС — цвета по шкале диоптрий (LCA: 0 D = 
 
         expect(swatches.stim).toBe(rgbStr(table[10]));
         expect(swatches.bg).toBe(rgbStr(table[20]));
+    });
+
+    test('цвета старт/конец доступны всегда: «Динамика» блокирует только исполнительные поля конца', async ({ page }) => {
+        // Поля старта доступны без включённой динамики (раньше блок был скрыт целиком),
+        // а списки цветов старт/конец — всегда: их можно задать заранее.
+        const before = await page.evaluate(() => {
+            const q = (id) => document.getElementById(id);
+            return {
+                startDisabled: q('dyn-stim-start').disabled,
+                endDisabled: q('dyn-stim-end').disabled,
+                bgEndDisabled: q('dyn-bg-end').disabled,
+                sizeDisabled: q('dyn-stim-size-start').disabled,
+                brightDisabled: q('dyn-stim-bright-start').disabled,
+                sizeEndDisabled: q('dyn-stim-size-end').disabled,
+                brightEndDisabled: q('dyn-stim-bright-end').disabled,
+                stepDisabled: q('dyn-step').disabled
+            };
+        });
+        expect(before.startDisabled).toBe(false);
+        expect(before.sizeDisabled).toBe(false);
+        expect(before.brightDisabled).toBe(false);
+        // Цвета не зависят от режима динамики
+        expect(before.endDisabled).toBe(false);
+        expect(before.bgEndDisabled).toBe(false);
+        expect(before.sizeEndDisabled).toBe(true);
+        expect(before.brightEndDisabled).toBe(true);
+        expect(before.stepDisabled).toBe(true);
+
+        await page.check('#dyn-enabled');
+        await page.waitForTimeout(150);
+
+        const after = await page.evaluate(() => ({
+            endDisabled: document.getElementById('dyn-stim-end').disabled,
+            sizeEndDisabled: document.getElementById('dyn-stim-size-end').disabled,
+            stepDisabled: document.getElementById('dyn-step').disabled,
+            hint: document.getElementById('dyn-mode-hint').textContent
+        }));
+        expect(after.endDisabled).toBe(false);
+        expect(after.sizeEndDisabled).toBe(false);
+        expect(after.stepDisabled).toBe(false);
+        expect(after.hint).toContain('Анимация');
+    });
+
+    test('без «Динамики» плеер показывает старт, а не конечное значение', async ({ page }) => {
+        const table = await page.evaluate(() => window.VissortCore.colorTable);
+
+        await setFields(page, {
+            'dyn-stim-start': 0,
+            'dyn-stim-end': 2,
+            'dyn-stim-bright-start': 100,
+            'dyn-bg-start': 1,
+            'dyn-bg-end': 1
+        });
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+
+        // playAndReadColors ждёт ~0.9 с — за это время анимация успела бы уйти к D = 2
+        const shown = await playAndReadColors(page);
+        expect(shown.fill).toBe(rgbStr(table[0]));
+        expect(shown.fill).not.toBe(rgbStr(table[20]));
+    });
+
+    test('масштаб стимула (%) — реальный множитель размера SVG', async ({ page }) => {
+        const sizes = await page.evaluate(() => {
+            const base = {
+                stimType: 'LETTER_E',
+                stimDirection: 'up',
+                stimR: 255, stimG: 255, stimB: 255,
+                bgR: 0, bgG: 0, bgB: 0
+            };
+            const withScale = (pct) => window.VissortCore.getStimulusSVG(Object.assign({}, base, { stimSizeScale: pct }), 200).size;
+            return { full: withScale(100), half: withScale(50), double: withScale(200) };
+        });
+        expect(sizes.full).toBe(200);
+        expect(sizes.half).toBe(100);
+        expect(sizes.double).toBe(400);
+    });
+
+    test('белый и чёрный — первые пункты списка цветов и не привязаны к диоптриям', async ({ page }) => {
+        const opts = await page.$$eval('#dyn-stim-start option', (els) =>
+            els.map((o) => ({ v: o.value, t: o.textContent }))
+        );
+        // 2 вне-шкальных цвета + 21 шаг LCA (0.0…2.0 D)
+        expect(opts).toHaveLength(23);
+        expect(opts[0].v).toBe('white');
+        expect(opts[1].v).toBe('black');
+        expect(opts[0].t).toContain('Белый');
+        expect(opts[1].t).toContain('Чёрный');
+        expect(opts[2].v).toBe('0');
+        expect(opts[2].t).toContain('670 нм');
+        expect(opts[22].v).toBe('2');
+
+        // Белый/чёрный — первые пункты в КАЖДОМ списке цветов (стимул/фон × старт/конец)
+        // и списки доступны независимо от режима «Динамика» (по умолчанию она снята).
+        const lists = await page.$$eval(
+            '#dyn-stim-start, #dyn-stim-end, #dyn-bg-start, #dyn-bg-end',
+            (els) => els.map((el) => ({
+                id: el.id,
+                n: el.options.length,
+                head: Array.from(el.options).slice(0, 2).map((o) => o.value),
+                firstText: el.options[0].textContent,
+                disabled: el.disabled
+            }))
+        );
+        expect(lists).toHaveLength(4);
+        lists.forEach((l) => {
+            expect(l.n, l.id).toBe(23);
+            expect(l.head, l.id).toEqual(['white', 'black']);
+            expect(l.firstText, l.id).toContain('Белый');
+            expect(l.disabled, l.id).toBe(false);
+        });
+
+        await setFields(page, {
+            'dyn-stim-start': 'white',
+            'dyn-stim-end': 'white',
+            'dyn-stim-bright-start': 100,
+            'dyn-bg-start': 'black',
+            'dyn-bg-end': 'black',
+            'dyn-bg-bright-start': 100
+        });
+
+        // Чипы предпросмотра показывают чистый белый/чёрный (без шага шкалы)
+        const chips = await page.evaluate(() => ({
+            stim: document.getElementById('dyn-sw-stim-start').style.background.replace(/\s/g, ''),
+            bg: document.getElementById('dyn-sw-bg-start').style.background.replace(/\s/g, '')
+        }));
+        expect(chips.stim).toBe('rgb(255,255,255)');
+        expect(chips.bg).toBe('rgb(0,0,0)');
+
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+
+        const node = await activeNode(page);
+        const frame = node.params?.stimulusDynamic?.frames?.[0];
+        expect(frame?.stim?.startD).toBe('white');
+        expect(frame?.bg?.startD).toBe('black');
+        expect({ r: node.stimR, g: node.stimG, b: node.stimB }).toEqual({ r: 255, g: 255, b: 255 });
+        expect({ r: node.bgR, g: node.bgG, b: node.bgB }).toEqual({ r: 0, g: 0, b: 0 });
+
+        const shown = await playAndReadColors(page);
+        expect(shown.fill).toBe('rgb(255,255,255)');
+        expect(shown.bg).toBe('rgb(0,0,0)');
+    });
+
+    test('тайминги кадра: поля в секции ЖС, значения уходят в lifecycle', async ({ page }) => {
+        const before = await page.evaluate(() => ({
+            delay1: document.getElementById('dyn-delay1').value,
+            duration: document.getElementById('dyn-duration').value,
+            response: document.getElementById('dyn-response').value,
+            delay2: document.getElementById('dyn-delay2').value,
+            disabled: document.getElementById('dyn-delay1').disabled
+        }));
+        // Без «Динамики» тайминги видны, но заблокированы
+        expect(before).toEqual({ delay1: '0', duration: '5', response: '0', delay2: '0', disabled: true });
+
+        await page.check('#dyn-enabled');
+        await setFields(page, {
+            'dyn-delay1': 0.5,
+            'dyn-duration': 2,
+            'dyn-response': 1.5,
+            'dyn-delay2': 0.3,
+            'dyn-stim-start': 0,
+            'dyn-stim-end': 1
+        });
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+
+        const saved = await page.evaluate(() => {
+            const st = window.AppState;
+            const n = st.nodes.find((x) => x.id === st.activeNodeId) || st.nodes[0];
+            return {
+                lifecycle: n.params?.stimulusDynamic?.frames?.[0]?.lifecycle,
+                durationDisabled: document.getElementById('dyn-duration').disabled
+            };
+        });
+        expect(saved.lifecycle).toEqual({ delay1: 0.5, duration: 2, responseTime: 1.5, delay2: 0.3 });
+        expect(saved.durationDisabled).toBe(false);
+    });
+
+    test('«Задержка 1» держит стартовый кадр перед анимацией', async ({ page }) => {
+        const table = await page.evaluate(() => window.VissortCore.colorTable);
+
+        await page.check('#dyn-enabled');
+        await setFields(page, {
+            'dyn-delay1': 3,
+            'dyn-duration': 5,
+            'dyn-stim-start': 0,
+            'dyn-stim-end': 2,
+            'dyn-bg-start': 1,
+            'dyn-bg-end': 1
+        });
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+
+        // playAndReadColors ждёт ~0.9 с — это меньше задержки, поэтому кадр ещё стартовый
+        const shown = await playAndReadColors(page);
+        expect(shown.fill).toBe(rgbStr(table[0]));
+    });
+
+    test('размер стимула одинаков при выключенной и включённой «Динамике»', async ({ page }) => {
+        // Калибровка теста: 96 PPI. Ожидание считаем той же формулой, что и плеер:
+        // размер = острота → мм → px (acuityToSizePx), масштаб кадра 100 %.
+        await setFields(page, {
+            'dyn-stim-start': 0,
+            'dyn-stim-end': 0,
+            'dyn-stim-size-start': 100,
+            'dyn-stim-size-end': 100,
+            'dyn-stim-bright-start': 100,
+            'dyn-bg-start': 1
+        });
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+
+        const expected = await page.evaluate(() => {
+            const st = window.AppState;
+            const n = st.nodes.find((x) => x.id === st.activeNodeId) || st.nodes[0];
+            return window.VissortCore.acuityToSizePx(
+                n.stimAcuity || 1.0,
+                n.stimDistance || 1,
+                n.stimPPI || 96
+            );
+        });
+        expect(expected).toBeGreaterThan(0);
+
+        // Динамика снята — обычный показ по остроте
+        const staticSize = await playAndReadStimSize(page);
+        await page.click('#btn-exit-player');
+        await page.waitForTimeout(200);
+
+        // Динамика включена — база та же (не 80 % контейнера)
+        await page.check('#dyn-enabled');
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+        const dynamicSize = await playAndReadStimSize(page);
+
+        expect(staticSize).toBe(expected);
+        expect(dynamicSize).toBe(expected);
+    });
+
+    test('«Масштаб %» статики и ЖС совпадают: 200 % удваивает размер в обоих режимах', async ({ page }) => {
+        await setFields(page, {
+            'dyn-stim-start': 0,
+            'dyn-stim-end': 0,
+            'dyn-stim-size-start': 200,
+            'dyn-stim-size-end': 200,
+            'dyn-stim-bright-start': 100,
+            'dyn-bg-start': 1
+        });
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+
+        const expected = await page.evaluate(() => {
+            const st = window.AppState;
+            const n = st.nodes.find((x) => x.id === st.activeNodeId) || st.nodes[0];
+            return window.VissortCore.getStimulusSVG(n, 200).size; // 200 px × 200 %
+        });
+        expect(expected).toBe(400);
+
+        // Статика уважает node.stimSizeScale (раньше масштаб работал только в ЖС)
+        const staticSize = await playAndReadStimSize(page);
+        await page.click('#btn-exit-player');
+        await page.waitForTimeout(200);
+
+        await page.check('#dyn-enabled');
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+        const dynamicSize = await playAndReadStimSize(page);
+
+        const base = await page.evaluate(() => {
+            const st = window.AppState;
+            const n = st.nodes.find((x) => x.id === st.activeNodeId) || st.nodes[0];
+            return window.VissortCore.acuityToSizePx(
+                n.stimAcuity || 1.0,
+                n.stimDistance || 1,
+                n.stimPPI || 96
+            );
+        });
+        expect(staticSize).toBeGreaterThan(base);
+        expect(dynamicSize).toBe(staticSize);
     });
 });
