@@ -175,7 +175,14 @@
 
 ## 9. Тесты
 
-`tests/*.spec.js` (12 файлов, 60 тестов, Playwright): ai-generator, camera, clinic, contrast, dyn-colors, dyn-toggle, editor, login, offline, player, reading, schema. Запуск: `npx playwright test` — на 23.12.2026: **58 passed / 2 skipped** (`editor.spec.js` «переключение режима» — кнопка закомментирована в `admin.html`, см. HANDOFF грабли №8; `login.spec.js` «не-админ редиректится»). Локальный стенд: `npx --yes http-server -p 5500 -c-1`.
+`tests/*.spec.js` (13 файлов, 63 теста, Playwright): ai-generator, camera, clinic, contrast, dyn-colors, dyn-toggle, editor, inspector-playback, login, offline, player, reading, schema. Запуск: `npx playwright test` — на 23.12.2026: **61 passed / 2 skipped** (`editor.spec.js` «переключение режима» — кнопка закомментирована в `admin.html`, см. HANDOFF грабли №8; `login.spec.js` «не-админ редиректится»). Локальный стенд: `npx --yes http-server -p 5500 -c-1`.
+
+`inspector-playback.spec.js` (3 теста) — проигрывание СЦЕНАРИЯ кнопкой ▶ в инспекторе `admin.html`: статика → таймаут → ЖС по связи → конец графа (цвета ЖС по шкале D, фон — шаг шкалы), переход по ответу стрелкой (`#my-response-arrows`), «✕ Выйти в редактор» (`#btn-exit-player`). Что важно знать по этому пути:
+- ▶ в админке запускает `AppPlayer` (`app-player.js`, v10) — `app.js:861`, а НЕ `AppPlayerPreview`: очередь `playQueue`, диалог «Проигрывание узлов завершено.» и кнопки ⏹/⏸ (`#btn-player-stop` / `#btn-player-pause`) из ▶ недоступны и остаются `disabled`;
+- у `AppPlayer` `duration` узла — в СЕКУНДАХ (`(node.duration || 5) * 1000`), у preview-плеера было в миллисекундах;
+- техдолг (найден тестом): «Выйти в редактор» не останавливает сценарий — запущенный кадр/таймеры доигрывают в скрытый оверлей (`display:none`), `onFrameEnd` продолжает идти по графу. Закрывается переводом плееров на `player-engine.js` (там есть состояние остановки).
+
+`tests/node/*.test.mjs` (25 тестов, `node --test` через `npm run test:node`, браузер не нужен, ~0.3 с): песочница `tests/node/helpers/sandbox.mjs` грузит браузерные IIFE (`vissort-core.js`, `vissort-stimulus.js`, `player-engine.js`) в vm-контекст с виртуальными часами. `stimulus.test.mjs` — эквивалентность `vissort-stimulus.js` старому `VissortCore.playDynamicStimulus` (SVG + заливка фона в каждой точке t) + тайминги/заливка/вид/сид/контраст; `engine.test.mjs` — `player-engine.js` (статический шаг, ЖС по кадрам, серия, пауза/продолжение, stop, ветвление графа, `normalizeProgram`). Playwright их не подхватывает: `testMatch: '**/*.spec.js'` в `playwright.config.js`.
 
 ---
 

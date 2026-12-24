@@ -1,0 +1,292 @@
+import { test, expect } from '@playwright/test';
+
+// Проигрывание СЦЕНАРИЯ из инспектора (admin.html, кнопка ▶ #btn-player).
+//
+// Важно: ▶ в админке запускает AppPlayer (app-player.js, «Версия 10») — см. app.js:861
+// (`startPlayer()` → `window.AppPlayer.startPlayer()`), а НЕ AppPlayerPreview
+// (её очередь playQueue / «Проигрывание узлов завершено.» / кнопки ⏹ ⏸ из ▶ недоступны).
+// Поведение AppPlayer, которое здесь и проверяется:
+//   • старт — первый узел с isStart && isActive, дальше по связям без outcome;
+//   • статический узел: показ ровно `node.duration` СЕКУНД, ожидание ответа
+//     (стрелки #my-response-arrows или клавиатура) либо таймаут → следующий узел;
+//   • ЖС-узел: кадр через VissortCore.playDynamicStimulus (`seriesSize` повторов),
+//     цвета — по шкале D (PHYSIO_SCALE / colorTable), фон — цвет шага bg.startD;
+//   • конец графа: «Граф завершён» (консоль), оверлей #stim-display остаётся открытым,
+//     выход из плеера — кнопка «✕ Выйти в редактор» (#btn-exit-player).
+//
+// ТЕХДОЛГ (найдено этим тестом, к движку отношения не имеет): «Выйти в редактор» не
+// останавливает сценарий — уже запущенный кадр/таймеры доигрывают в скрытый оверлей
+// (`display:none`), а `node.onFrameEnd` продолжает идти по графу. Кнопки ⏹/⏸ в этом
+// режиме остаются disabled. Это и есть мотивация переводить плееры на player-engine.js
+// (у него есть stop()/пауза состояния).
+
+async function mockAdminLogin(page) {
+    const fakeUser = {
+        id: '00000000-0000-0000-0000-000000000001',
+        aud: 'authenticated',
+        role: 'authenticated',
+        email: 'dumand@gmail.com',
+        email_confirmed_at: '2026-01-01T00:00:00Z',
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+        app_metadata: { provider: 'email', providers: ['email'] },
+        user_metadata: { full_name: 'Test Admin' }
+    };
+    const fakeSession = {
+        access_token: 'mock-access-token',
+        token_type: 'bearer',
+        expires_in: 3600,
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        refresh_token: 'mock-refresh-token',
+        user: fakeUser
+    };
+
+    await page.route('**/auth/v1/**', async (route) => {
+        const url = route.request().url();
+        if (url.includes('/user')) {
+            return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fakeUser) });
+        }
+        if (url.includes('/token') || url.includes('/session')) {
+            return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fakeSession) });
+        }
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) });
+    });
+
+    await page.addInitScript(
+        ([session]) => {
+            const projectRef = 'hzvypwdpdhsjzaclxmbm';
+            localStorage.setItem('sb-' + projectRef + '-auth-token', JSON.stringify(session));
+            const fp = 'test-fp';
+            sessionStorage.setItem('vissort_fp', fp);
+            localStorage.setItem(
+                'vissort_device_calib',
+                JSON.stringify({ [fp]: { ppi: 96, focalLengthPx: 700 } })
+            );
+        },
+        [fakeSession]
+    );
+}
+
+async function openAdmin(page) {
+    await mockAdminLogin(page);
+    await page.goto('/admin.html');
+    await page.waitForSelector('#main-layout', { state: 'visible', timeout: 20000 });
+}
+
+// Записывает значения в поля инспектора (как пользователь: input + change)
+async function setFields(page, values) {
+    await page.evaluate((vals) => {
+        Object.keys(vals).forEach((id) => {
+            const el = document.getElementById(id);
+            if (!el) throw new Error('нет поля ' + id);
+            el.value = String(vals[id]);
+            el.dispatchEvent(new window.Event('input', { bubbles: true }));
+            el.dispatchEvent(new window.Event('change', { bubbles: true }));
+        });
+    }, values);
+}
+
+// Добавляет узел «Стимул» кнопкой редактора и ждёт, пока откроется его инспектор
+async function addStimNode(page) {
+    const before = await page.evaluate(() => window.AppState.nodes.length);
+    await page.click('#btn-add-stim');
+    await page.waitForSelector('#inp-contrast', { state: 'visible', timeout: 10000 });
+    await page.waitForFunction((n) => window.AppState.nodes.length === n, before + 1);
+}
+
+// Кадр ЖС: 1 с, цвет D 0 → 2 на фоне шага 1.0 D, яркость 100 %
+const LIVE_FRAME_1S = {
+    'dyn-delay1': 0,
+    'dyn-duration': 1,
+    'dyn-response': 0,
+    'dyn-delay2': 0,
+    'dyn-stim-start': 0,
+    'dyn-stim-end': 2,
+    'dyn-stim-bright-start': 100,
+    'dyn-stim-bright-end': 100,
+    'dyn-bg-start': 1,
+    'dyn-bg-end': 1,
+    'dyn-bg-bright-start': 100,
+    'dyn-bg-bright-end': 100
+};
+
+// Сценарий из двух узлов: A — статический стимул (белая Е на фоне узла), B — «Живой
+// стимул». A — старт, между ними обычная связь (как её пишет редактор).
+async function buildScenario(page, { staticDurationSec = 0.4 } = {}) {
+    await addStimNode(page); // узел A: по умолчанию белая Е (255,255,255) на фоне (11,11,13)
+    await addStimNode(page); // узел B: его инспектор открыт сейчас
+    await page.check('#dyn-enabled');
+    await setFields(page, LIVE_FRAME_1S);
+    await page.click('#inp-apply');
+    await page.waitForTimeout(300);
+
+    return page.evaluate(
+        ({ staticDurationSec }) => {
+            const st = window.AppState;
+            const [a, b] = st.nodes;
+            // У AppPlayer `duration` — в СЕКУНДАХ (`(node.duration || 5) * 1000`),
+            // у preview-плеера было в миллисекундах.
+            Object.assign(a, { duration: staticDurationSec, seriesSize: 1, isStart: true, isActive: true });
+            Object.assign(b, { duration: 0.4, seriesSize: 1, isStart: false, isActive: true });
+            st.connections.push({ id: 'test-conn-1-2', fromId: a.id, toId: b.id, isLoop: false });
+            return {
+                ids: [a.id, b.id],
+                aBg: { r: a.bgR, g: a.bgG, b: a.bgB },
+                bLive: b.params?.stimulusDynamic?.active === true,
+                bFrames: (b.params?.stimulusDynamic?.frames || []).length,
+                bDuration: b.params?.stimulusDynamic?.frames?.[0]?.lifecycle?.duration
+            };
+        },
+        { staticDurationSec }
+    );
+}
+
+// Слежение за экраном плеера: #stim — SVG стимула, #stim-display — фон оверлея
+const startSampling = (page) =>
+    page.evaluate(() => {
+        window.__samples = [];
+        window.__sampler = setInterval(() => {
+            const sd = document.getElementById('stim-display');
+            const p = document.querySelector('#stim svg path');
+            window.__samples.push({
+                fill: p ? (p.getAttribute('fill') || '').replace(/\s/g, '') : '',
+                bg: (sd?.style.backgroundColor || '').replace(/\s/g, '')
+            });
+        }, 40);
+    });
+
+const readSamples = (page) =>
+    page.evaluate(() => {
+        clearInterval(window.__sampler);
+        return window.__samples;
+    });
+
+const waitStaticFrame = (page) =>
+    page.waitForFunction(
+        () => {
+            const p = document.querySelector('#stim svg path');
+            return !!p && (p.getAttribute('fill') || '').replace(/\s/g, '') === 'rgb(255,255,255)';
+        },
+        null,
+        { timeout: 15000 }
+    );
+
+// ЖС-кадр: цвет уже не белый (статический узел так не рисует)
+const waitLiveFrame = (page) =>
+    page.waitForFunction(
+        () => {
+            const p = document.querySelector('#stim svg path');
+            const fill = p ? (p.getAttribute('fill') || '').replace(/\s/g, '') : '';
+            return !!p && fill !== '' && fill !== 'rgb(255,255,255)';
+        },
+        null,
+        { timeout: 15000 }
+    );
+
+const waitStimulusGone = (page) =>
+    page.waitForFunction(() => !document.querySelector('#stim svg'), null, { timeout: 15000 });
+
+const rgbStr = (c) => `rgb(${c.r},${c.g},${c.b})`;
+
+test.describe('Сценарий в инспекторе: проигрывание ▶ (admin.html)', () => {
+    test('статика → таймаут → ЖС → конец графа', async ({ page }) => {
+        await openAdmin(page);
+        const table = await page.evaluate(() => window.VissortCore.colorTable);
+
+        const scenario = await buildScenario(page);
+        expect(scenario.bLive).toBe(true);
+        expect(scenario.bFrames).toBe(1);
+        expect(scenario.bDuration).toBe(1);
+
+        // исключения ловим только на самом проигрывании: при загрузке страницы
+        // есть посторонний SyntaxError от чужого скрипта, к плееру он не относится
+        const pageErrors = [];
+        page.on('pageerror', (e) => pageErrors.push(String(e)));
+
+        await startSampling(page);
+        await page.click('#btn-player');
+
+        // узел A (статический), затем узел B (ЖС по связи), затем конец графа
+        await waitStaticFrame(page);
+        await waitLiveFrame(page);
+        await waitStimulusGone(page);
+        await page.waitForTimeout(200); // добираем «хвост» выборки после скрытия
+        const samples = await readSamples(page);
+
+        // 1. Узел A: белая Е на фоне самого узла (11,11,13)
+        const staticIdx = samples.findIndex((s) => s.fill === 'rgb(255,255,255)');
+        expect(staticIdx, 'статический узел A показан').toBeGreaterThanOrEqual(0);
+        expect(samples[staticIdx].bg).toBe(rgbStr(scenario.aBg));
+
+        // 2. Узел B: цвета идут по шкале D (0 → 2), фон — шаг 1.0 D шкалы
+        const live = samples.slice(staticIdx + 1).filter((s) => s.fill && s.fill !== 'rgb(255,255,255)');
+        expect(live.length, 'ЖС-узел B показан после A').toBeGreaterThan(0);
+        expect(live.every((s) => s.bg === rgbStr(table[10]))).toBe(true);
+        const colors = new Set(live.map((s) => s.fill));
+        expect(colors.size, 'цвет стимула плавно идёт по шкале D').toBeGreaterThanOrEqual(3);
+        expect(live[0].fill).not.toBe(rgbStr(table[20])); // старт — не конечный цвет кадра
+
+        // 3. После конца графа экран больше не перерисовывается
+        const tail = samples.slice(-3);
+        expect(tail.every((s) => s.fill === '')).toBe(true);
+
+        // 4. Плеер AppPlayer: оверлей и его кнопки на месте
+        const ui = await page.evaluate(() => ({
+            overlay: document.getElementById('stim-display').style.display,
+            arrows: !!document.getElementById('my-response-arrows'),
+            exit: !!document.getElementById('btn-exit-player')
+        }));
+        expect(ui.overlay).toBe('flex');
+        expect(ui.arrows).toBe(true);
+        expect(ui.exit).toBe(true);
+
+        expect(pageErrors).toEqual([]);
+    });
+
+    test('ответ стрелкой на статическом узле переводит сценарий к ЖС', async ({ page }) => {
+        await openAdmin(page);
+        // Таймаут узла A — 8 с: если ответ не сработал, ЖС придёт только через 8 с
+        await buildScenario(page, { staticDurationSec: 8 });
+
+        await page.click('#btn-player');
+        await waitStaticFrame(page);
+
+        const t0 = Date.now();
+        await page.locator('#my-response-arrows button').first().click();
+        await waitLiveFrame(page);
+        const elapsed = Date.now() - t0;
+
+        expect(elapsed, 'переход по ответу, а не по 8-секундному таймауту').toBeLessThan(4000);
+    });
+
+    test('«Выйти в редактор» скрывает оверлей и возвращает редактор', async ({ page }) => {
+        await openAdmin(page);
+        await buildScenario(page, { staticDurationSec: 8 });
+
+        await page.click('#btn-player');
+        await waitStaticFrame(page);
+
+        await page.click('#btn-exit-player');
+        await page.waitForTimeout(300);
+
+        const after = await page.evaluate(() => ({
+            display: document.getElementById('stim-display').style.display,
+            stim: document.getElementById('stim').innerHTML || '',
+            exit: !!document.getElementById('btn-exit-player'),
+            arrowsShown: document.getElementById('my-response-arrows')?.style.display,
+            playDisabled: document.getElementById('btn-player').disabled,
+            inspector: !!document.getElementById('inp-apply')
+        }));
+
+        expect(after.display).toBe('none');
+        expect(after.stim).toBe('');
+        expect(after.exit).toBe(false);
+        expect(after.arrowsShown).toBe('none');
+        expect(after.playDisabled).toBe(false);
+        expect(after.inspector, 'инспектор редактора снова доступен').toBe(true);
+
+        // И через секунду плеер сам не «воскресает»
+        await page.waitForTimeout(1000);
+        expect(await page.evaluate(() => document.getElementById('stim').innerHTML)).toBe('');
+    });
+});

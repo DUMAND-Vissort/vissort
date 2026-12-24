@@ -51,13 +51,21 @@ start http://localhost:5500/admin.html
 
 npx playwright install chromium
 
-# Все тесты (28 штук, ~1 минута)
+# Все тесты (63 теста в 13 файлах, ~3 минуты)
 
 npx playwright test
 
 # Один файл
 
 npx playwright test tests/player.spec.js --reporter=list
+
+# Проигрывание сценария в инспекторе (кнопка ▶ в admin.html)
+
+npx playwright test tests/inspector-playback.spec.js --reporter=list
+
+# Node-тесты движка стимула и плеера (без браузера, ~0.3 с)
+
+npm run test:node
 \`\`\`
 
 CI запускается автоматически на каждый push в \`main\` через GitHub Actions.
