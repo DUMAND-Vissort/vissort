@@ -2,6 +2,9 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
     testDir: './tests',
+    // Node-тесты движка (tests/node/*.test.mjs) гоняются через `npm run test:node`,
+    // а не Playwright'ом.
+    testMatch: '**/*.spec.js',
     fullyParallel: false,
     forbidOnly: !!process.env.CI,
     retries: process.env.CI ? 2 : 0,
