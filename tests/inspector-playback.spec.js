@@ -396,4 +396,44 @@ test.describe('Сценарий в инспекторе: проигрывани�
         expect(after.running).toBe(false);
         expect(after.isPaused).toBe(false);
     });
+
+    // Пауза по морганию: app-blink-camera.js зовёт pauseTraining() при закрытых
+    // глазах дольше BLINK_AUTOPAUSE_MS. Камеры в тесте нет, поэтому зовём ту же
+    // глобальную обёртку app.js напрямую — проверяем проводку на движок и модалку.
+    test('пауза по морганию: модалка #pause-modal, «Продолжить» и «Выход»', async ({ page }) => {
+        await openAdmin(page);
+        await buildScenario(page, { staticDurationSec: 8 });
+
+        await page.click('#btn-player');
+        await waitStaticFrame(page);
+
+        await page.evaluate(() => window.pauseTraining());
+        await page.waitForFunction(() => window.AppPlayer.isPaused(), null, { timeout: 5000 });
+        const modal = await page.evaluate(() => ({
+            phase: window.AppPlayer.getState().phase,
+            modal: document.getElementById('pause-modal').style.display,
+            stim: document.getElementById('stim').innerHTML || ''
+        }));
+        expect(modal.phase).toBe('paused');
+        expect(modal.modal).toBe('flex');
+        expect(modal.stim).toBe('');
+
+        await page.click('#pause-continue');
+        await waitStaticFrame(page); // тот же кадр вернулся
+        expect(await page.evaluate(() => document.getElementById('pause-modal').style.display)).toBe('none');
+        expect(await page.evaluate(() => window.AppPlayer.getState().phase)).toBe('show');
+
+        await page.evaluate(() => window.pauseTraining());
+        await page.waitForFunction(() => window.AppPlayer.isPaused(), null, { timeout: 5000 });
+        await page.click('#pause-exit');
+        await page.waitForTimeout(200);
+        const exited = await page.evaluate(() => ({
+            modal: document.getElementById('pause-modal').style.display,
+            overlay: document.getElementById('stim-display').style.display,
+            running: window.AppPlayer.isRunning()
+        }));
+        expect(exited.modal).toBe('none');
+        expect(exited.overlay).toBe('none');
+        expect(exited.running).toBe(false);
+    });
 });

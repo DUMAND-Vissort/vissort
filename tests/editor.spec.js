@@ -71,6 +71,22 @@ test.describe('Editor — admin.html', () => {
         await expect(page.locator('#btn-save')).toBeVisible();
     });
 
+    // init() в app.js обёрнут в try/catch и логирует «[app] init() failed».
+    // Один ReferenceError в середине init() тихо снимает все привязки ниже
+    // (сохранение, камера, кнопки плеера, авторизация) — так случилось при
+    // удалении app-player-preview.js: init() звал finishReadingNode() оттуда.
+    test('init() проходит без ошибок (в консоли нет «[app] init() failed»)', async ({ page }) => {
+        const failed = [];
+        page.on('console', (m) => {
+            const text = m.text() || '';
+            if (m.type() === 'error' && text.includes('[app] init() failed')) failed.push(text);
+        });
+        await page.reload(); // слушатель консоли ставим до загрузки
+        await page.waitForSelector('#main-layout', { state: 'visible', timeout: 20000 });
+        await page.waitForTimeout(500);
+        expect(failed, 'init() дошёл до конца').toEqual([]);
+    });
+
     test('создать узел через кнопку ➕', async ({ page }) => {
         const beforeCount = await page.locator('.scenario-node').count();
         await page.click('#btn-add-stim');

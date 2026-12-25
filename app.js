@@ -623,6 +623,18 @@ function changeAcuityByStep(delta) {
         scrollReadingToPage(0);
     }, 60);
 }
+// Кнопка «Закончить» в панели чтения. Раньше она жила в превью-плеере и
+// листала очередь узлов; очередь удалена (▶ идёт через AppPlayer, движок знает
+// только стимул), поэтому здесь — просто закрыть режим чтения в редакторе.
+function finishReadingNode() {
+    hideReadingToolbar();
+    window._readingNodeWaiting = false;
+    readingCurrentNode = null;
+    if (readingContentEl) {
+        readingContentEl.style.opacity = '1';
+        readingContentEl.innerHTML = '';
+    }
+}
 function updateReadingFontIndicator() {
     const f = document.getElementById('reading-font-input');
     if (f) f.value = readingFontFamily;

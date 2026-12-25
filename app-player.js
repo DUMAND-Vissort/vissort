@@ -59,13 +59,19 @@
         }
     }
 
+    // `.modal` в admin.html имеет z-index 1500 — ниже оверлея плеера (9999),
+    // поэтому на время паузы поднимаем модалку над оверлеем.
     function showPauseModal() {
         const m = document.getElementById('pause-modal');
-        if (m) m.style.display = 'flex';
+        if (!m) return;
+        m.style.zIndex = '10003';
+        m.style.display = 'flex';
     }
     function hidePauseModal() {
         const m = document.getElementById('pause-modal');
-        if (m) m.style.display = 'none';
+        if (!m) return;
+        m.style.display = 'none';
+        m.style.zIndex = '';
     }
 
     // Снимает предыдущий запуск (повторное ▶): движок останавливается, а не
