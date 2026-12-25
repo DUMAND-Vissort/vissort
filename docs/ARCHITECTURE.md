@@ -1,6 +1,6 @@
 # Vissort — Архитектура (актуальная карта)
 
-> Составлено: 23.11.2026 (после HANDOFF 20.11.2026 и правок init/яркость/ЖС). Актуализировано: 23.12.2026 (единый размер стимула в статике и ЖС, 12 тест-файлов / 60 тестов).
+> Составлено: 23.11.2026 (после HANDOFF 20.11.2026 и правок init/яркость/ЖС). Актуализировано: 23.12.2026 (плеер редактора на `player-engine.js`: v11 → v12, превью-плеер удалён, ⏸/⏹ на движке; 13 тест-файлов / 65 тестов + 27 node).
 > Источники: `docs/PROJECT-MAP.md`, `docs/CONTEXT.md`, `docs/NOTES.md`, `HANDOFF.md` + ревизия кода.
 > Назначение: единая точка входа «что где лежит и кто кого вызывает».
 
@@ -34,9 +34,9 @@
 **Базовое ядро всегда первым:** `vissort-logger.js` (VLog) → `vissort-env.js` (SUPABASE_URL/ANON_KEY/RELEASE) → `vissort-dialog.js` (VissortDialog) → `vissort-core.js` (VissortCore).
 
 ### 3.1 admin.html / clinic.html (sync, без defer)
-`logger → env → dialog → core → data-layer → voice → keepalive → app-state → vissort-stimulus → player-engine → app-player → app-player-preview → app-editor → app-inspector → app-generator → app-scenarios → app-blink-camera → app-auth → app-utils → app.js → clinic.js (только clinic) → header-drag → vissort-ai-generator → inline installSyncUI`
+`logger → env → dialog → core → data-layer → voice → keepalive → app-state → vissort-stimulus → player-engine → app-player → app-editor → app-inspector → app-generator → app-scenarios → app-blink-camera → app-auth → app-utils → app.js → clinic.js (только clinic) → header-drag → vissort-ai-generator → inline installSyncUI`
 
-В `clinic.html` цепочки `vissort-stimulus → player-engine → app-player` нет: плеера редактора (`AppPlayer`) в клинике не подключают, ▶ там идёт через `AppPlayerPreview`.
+`clinic.html` подключает ту же связку плеера (`vissort-stimulus → player-engine → app-player`): ▶ в клинике идёт через `AppPlayer`, как в админке. Превью-плеер `app-player-preview.js` удалён 23.12.2026 (мёртвый код: его `startPlayer` больше никто не звал с v11).
 
 `app.js` вызывает `init()` сразу (он в конце body). `installZoom` / `installNewScenario` идут **после** `init()` — поэтому `init()` обёрнут в try/catch.
 
@@ -75,8 +75,7 @@
 | Файл | Экспорт | Назначение |
 |---|---|---|
 | `app-state.js` | `AppState` | 90+ полей состояния редактора + шим `window.* ↔ AppState.*` |
-| `app-player.js` | `AppPlayer` | плеер редактора (▶): хост над `PlayerEngine` — оверлей `#stim-display`, стрелки `#my-response-arrows`, клавиатура, мерцание/дефокус, «✕ Выйти в редактор» |
-| `app-player-preview.js` | `AppPlayerPreview` | плеер-превью внутри редактора (адаптивная острота, blink) |
+| `app-player.js` | `AppPlayer` | плеер редактора (▶): хост над `PlayerEngine` — оверлей `#stim-display`, стрелки `#my-response-arrows`, клавиатура, мерцание/дефокус, «✕ Выйти в редактор», кнопки оверлея ⏸/⏹ (`stop/togglePause/pauseTraining/resumeTraining/getState`) |
 | `app-editor.js` | `AppEditor` (+ алиас `AppEditorCore`) | граф: узлы, связи, drag/resize, ветвление, порты ✅❌⏱ |
 | `app-inspector.js` | `AppInspector` | инспектор узла (стимул/сравнение/чтение/логика + Цвета/Яркость/Анимация) |
 | `app-generator.js` | `AppGenerator` | генератор режимов (сетки, круги, периферия, дефокус…) |
@@ -109,7 +108,7 @@
 | `player-core.js` | `PlayerCore` | тонкая обёртка `playDynamicStimulus` |
 | `player.js` / `user.js` | `VissortPlayerOptions` | `{requireDomain, showGamesMenu}` |
 
-> Примечание: `app-player.js` (v11) — больше не самостоятельный плеер, а **хост** над `player-engine.js` (`global.AppPlayer.startPlayer`). Вся клиническая логика (показ/ЖС, серия, исход, ветвление по связям, `stop()`) — в движке; в хосте остались разметка оверлея, стрелки, клавиатура, мерцание/дефокус и «Выйти в редактор». Особенности поведения, перенесённые из v10 как есть: `duration` узла — в СЕКУНДАХ, поле `response` не читается (хост обнуляет его перед передачей в движок), мерцание — только для статики (дефокус теперь всегда по текущему узлу, в v10 он «залипал» с прошлого). `app-player-preview.js` и `player-graph.js` пока на движок не переведены.
+> Примечание: `app-player.js` (v12) — больше не самостоятельный плеер, а **хост** над `player-engine.js` (`global.AppPlayer.startPlayer`). Вся клиническая логика (показ/ЖС, серия, исход, ветвление по связям, `pause/resume/stop`) — в движке; в хосте остались разметка оверлея, стрелки, клавиатура, мерцание/дефокус, «Выйти в редактор» и кнопки оверлея ⏸/⏹. Особенности поведения, перенесённые из v10 как есть: `duration` узла — в СЕКУНДАХ, поле `response` не читается (хост обнуляет его перед передачей в движок), мерцание — только для статики (дефокус теперь всегда по текущему узлу, в v10 он «залипал» с прошлого). `player-graph.js` (плеер пациента) пока на движок не переведён. `app-player-preview.js` удалён 23.12.2026: его очередь узлов, серии, чтение и сравнение были недостижимы (▶ идёт через `AppPlayer`), код остался в истории git (`git show 6ca55c9:app-player-preview.js`).
 
 ### 4.4 Клиника
 | Файл | Экспорт | Назначение |
@@ -124,7 +123,7 @@
 1. `app-editor.js` создаёт узлы/связи в `AppState.nodes/connections` (типы: `STIMULUS`, `COMPARE`, `READING`, `LOGIC_IF`; ветвление через `node.branching.outcomes = {correct,wrong,timeout}`).
 2. `app-scenarios.js` сериализует в `{graph:{nodes,connections,books}, trainingType, ...}` с `schemaVersion: 2` (`migrateScenario` при загрузке).
 3. Сохранение: папка `Vissort/Сценарии` (File System Access) + IndexedDB + syncQueue → Supabase.
-4. Плеер (`player-single.js`/`player-graph.js`/`player-reading-mode.js`, а в редакторе — `app-player-preview.js` или `app-player.js` на `player-engine.js`) читает граф и проигрывает узлы по связям (outcome-переходы).
+4. Плеер (`player-single.js`/`player-graph.js`/`player-reading-mode.js`, а в редакторе — `app-player.js` на `player-engine.js`) читает граф и проигрывает узлы по связям (outcome-переходы).
 
 ### 5.2 Результаты
 `saveResult` → IndexedDB → syncQueue → Supabase (`test_results`, `training_sessions`). Реакции/калибровка синхронизируются по `fingerprint|userId`.
@@ -167,11 +166,13 @@
 - `app-player.js`: убрана двойная кодировка (кракозябры) — направления теперь из локальной `DIR` (`\u`-эскейпы, как в `vissort-core.js`), кнопки-стрелки и «Выйти в редактор» читаемы, ориентация буквы E / кольца Ландольта в плеере снова корректна.
 - Убрано предупреждение `[DOM] … autocomplete`: в `admin.html`/`clinic.html` полям входа добавлены `autocomplete="email"` / `autocomplete="current-password"`.
 - **`app-player.js` → `player-engine.js` (v11, первый из трёх плееров)**: ▶ в админке теперь идёт через движок (`normalizeProgram` по `AppState.nodes/connections`, `startId` = первый `isStart && isActive`), хост отдаёт `render`/`hide`/`schedule`/`raf`/события. Закрыт техдолг: «Выйти в редактор» вызывает `engine.stop()` — кадр ЖС и таймеры снимаются, граф дальше не идёт; повторное ▶ сначала останавливает прошлый запуск; слушатель клавиатуры один на запуск (в v10 он добавлялся на каждый шаг и после ответа оставался висеть). Мерцание и дефокус остались в хосте (движок их не знает): мерцание — только для статики, дефокус теперь всегда по текущему узлу (в v10 «залипал» с прошлого). `duration` узла по-прежнему в СЕКУНДАХ, `response` не читается (хост обнуляет его перед движком). Приёмка: `tests/inspector-playback.spec.js` (4 теста; новый — «стоп посреди ЖС», на v10 падает), `dyn-colors`, `dyn-toggle`, полный e2e, `npm run test:node`.
+- **Шаг 2: `app-player-preview.js` удалён, ⏸/⏹ на движке (v12, 23.12.2026)**: превью-плеер (очередь `playQueue`, «Проигрывание узлов завершено.», серии узлов, чтение, сравнение) был недостижим — ▶ с v11 идёт через `AppPlayer`; удалён вместе с 35 обёртками в `app.js`, `AppEditorCore.buildPlayQueue` и полями `playQueue/playIndex` в `AppState`; код остался в git (`git show 6ca55c9:app-player-preview.js`). Вместо него `AppPlayer` (v12) получил управление: оверлейные кнопки ⏸/⏹ (`#btn-pause-player` / `#btn-stop-player` — шапку перекрывает `#stim-display`), `stop/togglePause/pauseTraining/resumeTraining/getState`, флаги `AppState.playerRunning/isPaused` (по ним снова работает пауза по морганию из `app-blink-camera.js` → `pauseTraining()` + модалка `#pause-modal`). Движок на `resume()` сам перерисовывает текущий вид (статика → тот же стимул, окно ответа ЖС → кадр t = 1), поэтому хост прячет стимул на паузе. `clinic.html` получил ту же связку `vissort-stimulus → player-engine → app-player` (▶ в клинике снова работает при заданном старт-узле); `sw.js` precache: превью убран, три файла плеера добавлены (версия кэша — на релизе). Приёмка: `inspector-playback` (5 тестов), `clinic`, `dyn-colors`, `dyn-toggle`, `editor`, `contrast`, полный e2e, `npm run test:node` (27).
 
 ### Известные хвосты (не закрыты)
 - Калибровка и изолюминантность для ЖС — не реализованы.
 - Контраст живёт в инспекторе (`app-inspector.js` → `bindContrastControls`); отдельной функции в `vissort-core` нет — если контраст понадобится в `gabor-test.html`, вынести расчёт в `VissortCore`.
-- Периферийные точки — в инспекторе есть, в `app-player.js` не отрисованы (v11 рисует только то, что даёт движок: буква E / кольцо Ландольта; дефокус — только `blur`).
+- Периферийные точки — в инспекторе есть, в `app-player.js` не отрисованы (v11/v12 рисуют только то, что даёт движок: буква E / кольцо Ландольта; дефокус — только `blur`). `buildPeripheralDots` остался в `player-animation.js`/`app-utils.js`, но из плеера редактора его больше никто не зовёт (превью-плеер удалён).
+- Узлы `READING` и `COMPARE` в плеере редактора не проигрываются: движок знает только стимул (статика/ЖС). Превью-плеер умел их играть, но был недостижим из ▶ — код в git (`6ca55c9:app-player-preview.js`).
 - Габор — только стенд `gabor-test.html`, в основной редактор не перенесён.
 
 ### Техдолг (из PROJECT-MAP §12–13)
@@ -181,14 +182,16 @@
 
 ## 9. Тесты
 
-`tests/*.spec.js` (13 файлов, 64 теста, Playwright): ai-generator, camera, clinic, contrast, dyn-colors, dyn-toggle, editor, inspector-playback, login, offline, player, reading, schema. Запуск: `npx playwright test` — на 23.12.2026: **62 passed / 2 skipped** (`editor.spec.js` «переключение режима» — кнопка закомментирована в `admin.html`, см. HANDOFF грабли №8; `login.spec.js` «не-админ редиректится»). Локальный стенд: `npx --yes http-server -p 5500 -c-1`.
+`tests/*.spec.js` (13 файлов, 65 тестов, Playwright): ai-generator, camera, clinic, contrast, dyn-colors, dyn-toggle, editor, inspector-playback, login, offline, player, reading, schema. Запуск: `npx playwright test` — на 23.12.2026: **63 passed / 2 skipped** (`editor.spec.js` «переключение режима» — кнопка закомментирована в `admin.html`, см. HANDOFF грабли №8; `login.spec.js` «не-админ редиректится»). Локальный стенд: `npx --yes http-server -p 5500 -c-1`.
 
-`inspector-playback.spec.js` (4 теста) — проигрывание СЦЕНАРИЯ кнопкой ▶ в инспекторе `admin.html`: статика → таймаут → ЖС по связи → конец графа (цвета ЖС по шкале D, фон — шаг шкалы), переход по ответу стрелкой (`#my-response-arrows`), «✕ Выйти в редактор» (`#btn-exit-player`), остановка кадра посреди ЖС. Что важно знать по этому пути:
-- ▶ в админке запускает `AppPlayer` (`app-player.js`, v11 — хост над `player-engine.js`) — `app.js:861`, а НЕ `AppPlayerPreview`: очередь `playQueue`, диалог «Проигрывание узлов завершено.» и кнопки ⏹/⏸ (`#btn-player-stop` / `#btn-player-pause`) из ▶ недоступны и остаются `disabled`;
+`inspector-playback.spec.js` (5 тестов) — проигрывание СЦЕНАРИЯ кнопкой ▶ в инспекторе `admin.html`: статика → таймаут → ЖС по связи → конец графа (цвета ЖС по шкале D, фон — шаг шкалы), переход по ответу стрелкой (`#my-response-arrows`), «✕ Выйти в редактор» (`#btn-exit-player`), остановка кадра посреди ЖС, пауза/продолжение/стоп кнопками оверлея (`#btn-pause-player` / `#btn-stop-player`). Что важно знать по этому пути:
+- ▶ в админке запускает `AppPlayer` (`app-player.js`, v12 — хост над `player-engine.js`) — `app.js:860`; превью-плеер `app-player-preview.js` (очередь `playQueue`, «Проигрывание узлов завершено.») удалён 23.12.2026;
+- кнопки ⏹/⏸ шапки (`#btn-player-stop` / `#btn-player-pause`) из ▶ по-прежнему `disabled` и перекрыты оверлеем — управление живёт на оверлее: `#btn-pause-player` / `#btn-stop-player` (и «✕ Выйти в редактор»);
 - `duration` узла — в СЕКУНДАХ, `response` не читается (хост обнуляет его: у узлов редактора это поле в мс, по умолчанию 1000); у ЖС тайминги свои — `frame.lifecycle` (сек);
-- «Выйти в редактор» больше не «доигрывает» сценарий: `engine.stop()` снимает таймеры и rAF-кадр (`#stim` остаётся пустым, оверлей скрыт). Это и проверяет последний тест — на v10 он падал.
+- пауза: движок стоит, хост прячет стимул; на `resume()` движок сам перерисовывает текущий вид (статика — тот же стимул, окно ответа ЖС — кадр t = 1);
+- «Выйти в редактор» и ⏹ больше не «доигрывают» сценарий: `engine.stop()` снимает таймеры и rAF-кадр (`#stim` остаётся пустым, оверлей скрыт).
 
-`tests/node/*.test.mjs` (25 тестов, `node --test` через `npm run test:node`, браузер не нужен, ~0.3 с): песочница `tests/node/helpers/sandbox.mjs` грузит браузерные IIFE (`vissort-core.js`, `vissort-stimulus.js`, `player-engine.js`) в vm-контекст с виртуальными часами. `stimulus.test.mjs` — эквивалентность `vissort-stimulus.js` старому `VissortCore.playDynamicStimulus` (SVG + заливка фона в каждой точке t) + тайминги/заливка/вид/сид/контраст; `engine.test.mjs` — `player-engine.js` (статический шаг, ЖС по кадрам, серия, пауза/продолжение, stop, ветвление графа, `normalizeProgram`). Playwright их не подхватывает: `testMatch: '**/*.spec.js'` в `playwright.config.js`.
+`tests/node/*.test.mjs` (27 тестов, `node --test` через `npm run test:node`, браузер не нужен, ~0.3 с): песочница `tests/node/helpers/sandbox.mjs` грузит браузерные IIFE (`vissort-core.js`, `vissort-stimulus.js`, `player-engine.js`) в vm-контекст с виртуальными часами. `stimulus.test.mjs` — эквивалентность `vissort-stimulus.js` старому `VissortCore.playDynamicStimulus` (SVG + заливка фона в каждой точке t) + тайминги/заливка/вид/сид/контраст; `engine.test.mjs` — `player-engine.js` (статический шаг, ЖС по кадрам, серия, пауза/продолжение с перерисовкой вида, stop, ветвление графа, `normalizeProgram`). Playwright их не подхватывает: `testMatch: '**/*.spec.js'` в `playwright.config.js`.
 
 ---
 

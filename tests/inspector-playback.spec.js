@@ -2,12 +2,15 @@ import { test, expect } from '@playwright/test';
 
 // Проигрывание СЦЕНАРИЯ из инспектора (admin.html, кнопка ▶ #btn-player).
 //
-// Важно: ▶ в админке запускает AppPlayer (app-player.js) — см. app.js:861
-// (`startPlayer()` → `window.AppPlayer.startPlayer()`), а НЕ AppPlayerPreview
-// (её очередь playQueue / «Проигрывание узлов завершено.» / кнопки ⏹ ⏸ из ▶ недоступны).
+// Важно: ▶ в админке запускает AppPlayer (app-player.js) — см. app.js:860
+// (`startPlayer()` → `window.AppPlayer.startPlayer()`). Превью-плеер
+// (app-player-preview.js с очередью playQueue и «Проигрывание узлов завершено.»)
+// удалён 23.12.2026 как мёртвый код: с v11 ▶ идёт через AppPlayer.
 // С 23.12.2026 AppPlayer — тонкий хост над player-engine.js: клиническая логика
 // (показ, серия, исход, ветвление, остановка) в движке, в app-player.js остались
-// оверлей, стрелки, клавиатура, мерцание/дефокус и «Выйти в редактор».
+// оверлей, стрелки, клавиатура, мерцание/дефокус, «Выйти в редактор» и кнопки
+// оверлея ⏸/⏹ (#btn-pause-player / #btn-stop-player — они поверх оверлея,
+// кнопки шапки из ▶ недоступны).
 // Поведение этого пути, которое здесь и проверяется:
 //   • старт — первый узел с isStart && isActive, дальше по связям (без outcome);
 //   • статический узел: показ `node.duration` СЕКУНД, ожидание ответа
@@ -18,7 +21,9 @@ import { test, expect } from '@playwright/test';
 //     выход из плеера — кнопка «✕ Выйти в редактор» (#btn-exit-player);
 //   • «Выйти в редактор» останавливает сценарий (engine.stop()): раньше (v10) кадр
 //     и таймеры доигрывали в скрытый оверлей, а `onFrameEnd` шёл дальше по графу —
-//     это закрыто переходом на движок, см. последний тест.
+//     это закрыто переходом на движок;
+//   • ⏸ ставит движок на паузу (стимул скрыт, таймер шага стоит), повторное нажатие
+//     возвращает тот же кадр (движок сам перерисовывает его на resume()), ⏹ — стоп.
 
 async function mockAdminLogin(page) {
     const fakeUser = {
@@ -335,5 +340,60 @@ test.describe('Сценарий в инспекторе: проигрывани�
         // И через секунду тоже — на v10 кадр всё ещё шёл бы (12 с), а он уже 1.9 с
         await page.waitForTimeout(1000);
         expect(await page.evaluate(() => document.getElementById('stim').innerHTML || '')).toBe('');
+    });
+
+    test('⏸ ставит на паузу и возвращает тот же кадр, ⏹ закрывает плеер', async ({ page }) => {
+        await openAdmin(page);
+        await buildScenario(page, { staticDurationSec: 8 });
+
+        await page.click('#btn-player');
+        await waitStaticFrame(page);
+
+        // Кнопки управления — на оверлее: #stim-display занимает весь экран и
+        // перекрывает шапку, поэтому ⏸/⏹ из шапки из ▶ недоступны.
+        const controls = await page.evaluate(() => ({
+            pause: !!document.getElementById('btn-pause-player'),
+            stop: !!document.getElementById('btn-stop-player'),
+            running: window.AppState.playerRunning,
+            isPaused: window.AppState.isPaused
+        }));
+        expect(controls).toEqual({ pause: true, stop: true, running: true, isPaused: false });
+
+        await page.click('#btn-pause-player');
+        await page.waitForFunction(() => window.AppPlayer.isPaused(), null, { timeout: 5000 });
+        const paused = await page.evaluate(() => ({
+            phase: window.AppPlayer.getState().phase,
+            stim: document.getElementById('stim').innerHTML || '',
+            isPaused: window.AppState.isPaused
+        }));
+        expect(paused.phase).toBe('paused');
+        expect(paused.stim, 'на паузе стимул скрыт').toBe('');
+        expect(paused.isPaused).toBe(true);
+
+        // Пауза держит таймер шага: время идёт, а шаг не завершается и не рисуется
+        await page.waitForTimeout(1200);
+        expect(await page.evaluate(() => document.getElementById('stim').innerHTML || '')).toBe('');
+
+        await page.click('#btn-pause-player'); // «▶ Продолжить»
+        await waitStaticFrame(page); // движок сам вернул тот же вид стимула
+        expect(await page.evaluate(() => window.AppPlayer.getState().phase)).toBe('show');
+        expect(await page.evaluate(() => document.getElementById('btn-pause-player').textContent)).toContain('Пауза');
+
+        await page.click('#btn-stop-player');
+        await page.waitForTimeout(200);
+        const after = await page.evaluate(() => ({
+            overlay: document.getElementById('stim-display').style.display,
+            stim: document.getElementById('stim').innerHTML || '',
+            controls: !!document.getElementById('my-player-controls'),
+            playDisabled: document.getElementById('btn-player').disabled,
+            running: window.AppState.playerRunning,
+            isPaused: window.AppState.isPaused
+        }));
+        expect(after.overlay).toBe('none');
+        expect(after.stim).toBe('');
+        expect(after.controls).toBe(false);
+        expect(after.playDisabled).toBe(false);
+        expect(after.running).toBe(false);
+        expect(after.isPaused).toBe(false);
     });
 });

@@ -419,6 +419,12 @@
             if (anim && st.phase === PHASE.ANIM) {
                 anim.startAt = now() - anim.elapsed;
                 animTick();
+            } else if (node && step) {
+                // Хост вправе скрыть стимул на паузе (событие 'paused'), поэтому
+                // возврат рисует движок сам: «Задержка 1» — стартовый вид (t = 0),
+                // окно показа — последний кадр ЖС (t = 1) или статику узла.
+                if (step.frame) paintFrame(step.frame, st.phase === PHASE.SHOW ? 1 : 0);
+                else paint(global.VissortStimulus.resolveView(node.raw, null, 0, st.direction));
             }
             emit('resumed', { phase: st.phase });
             return true;

@@ -49,30 +49,6 @@
             (c) => c.fromId === fromId && c.toId === toId && (c.isLoop || false) === false
         );
     }
-    function buildPlayQueue() {
-        state.playQueue = [];
-        if (state.nodes.length === 0) return;
-        const startNode = state.nodes.find((n) => n.isStart === true) || state.nodes[0];
-        const visited = new Set();
-        function visit(nodeId, connection = null, fromNodeId = null) {
-            if (visited.has(nodeId)) return;
-            visited.add(nodeId);
-            state.playQueue.push({ nodeId, connection, fromNodeId });
-            state.connections
-                .filter((c) => c.fromId === nodeId && c.isLoop && c.toId !== nodeId)
-                .forEach((loop) => {
-                    const lim = loop.loopLimit || 1;
-                    for (let i = 0; i < lim; i++) {
-                        state.playQueue.push({ nodeId: loop.toId, connection: loop, fromNodeId: nodeId });
-                        state.playQueue.push({ nodeId: nodeId, connection: loop, fromNodeId: loop.toId });
-                    }
-                });
-            state.connections
-                .filter((c) => c.fromId === nodeId && !c.isLoop && c.toId !== nodeId && !c.outcome)
-                .forEach((conn) => visit(conn.toId, conn, nodeId));
-        }
-        visit(startNode.id, null, null);
-    }
     // ==================== КНИГИ / ЧТЕНИЕ ====================
     function nodeToReadingParams(node) {
         return {
@@ -1030,7 +1006,7 @@
     }
     // ==================== EXPORT ====================
     window.AppEditor = {
-        generateId, getNode, getNodeComputedSize, getNodeComputedSizeMm, canAddConnection, buildPlayQueue,
+        generateId, getNode, getNodeComputedSize, getNodeComputedSizeMm, canAddConnection,
         nodeToReadingParams, defaultCompareCellParams, createNewNode, deleteNode, selectNode,
         requestRenderGraph, renderGraph, clearTempLine, createNodeElement, updateNodeElement,
         fillReadingNodeInfo, fillStimulusNodeInfo, fillCompareNodeInfo,

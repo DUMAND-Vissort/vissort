@@ -35,8 +35,6 @@
     tempLineElement: null,
     tempLineMoveHandler: null,
     currentConnectionForMenu: null,
-    playQueue: [],
-    playIndex: 0,
 
     // --- Single-stim animations ---
     singleStimAnimId: null,
@@ -159,7 +157,6 @@
     'currentMode','renderScheduled',
     'nodeElements','connectionElements',
     'tempLineElement','tempLineMoveHandler','currentConnectionForMenu',
-    'playQueue','playIndex',
     'singleStimAnimId','singleBgAnimId','singleStimAnimStart','singleBgAnimStart',
     'currentSingleCell',
     'playerRunning','isPaused',

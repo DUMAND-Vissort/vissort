@@ -1,11 +1,13 @@
 // ============================================================
 // app-player.js — плеер редактора (admin.html, кнопка ▶)
 //
-// Версия 11: на PlayerEngine. Клиническая логика (что показать, сколько
-// держать и ждать ответ, серия, исход, ветвление графа, остановка) живёт
-// в player-engine.js + vissort-stimulus.js. Здесь остался только «хост»:
-// оверлей #stim-display, свои кнопки-стрелки #my-response-arrows,
-// клавиатура, мерцание/дефокус и кнопка «✕ Выйти в редактор».
+// Версия 12: на PlayerEngine + кнопки плеера. Клиническая логика (что
+// показать, сколько держать и ждать ответ, серия, исход, ветвление графа,
+// остановка) живёт в player-engine.js + vissort-stimulus.js. Здесь остался
+// только «хост»: оверлей #stim-display, свои кнопки-стрелки
+// #my-response-arrows, клавиатура, мерцание/дефокус, кнопка «✕ Выйти в
+// редактор» и управление запуском — кнопки оверлея ⏸/⏹ (#btn-pause-player /
+// #btn-stop-player) + модалка #pause-modal (пауза по морганию).
 // Загружать ПОСЛЕ vissort-core.js, vissort-stimulus.js, player-engine.js.
 // ============================================================
 (function (global) {
@@ -33,7 +35,38 @@
         ArrowRight: DIR.right
     };
 
-    let active = null; // текущий запуск: { teardown, cleanupUi }
+    // Текущий запуск: { engine, teardown, cleanupUi, pause, resume, isPaused }.
+    let active = null;
+
+    // ==================== КНОПКИ ПЛЕЕРА И ФЛАГИ ====================
+    // ⏸/⏹ живут на оверлее плеера (#btn-pause-player / #btn-stop-player):
+    // оверлей занимает весь экран и перекрывает шапку, поэтому кнопки шапки
+    // (#btn-player-pause / #btn-player-stop) из ▶ недоступны — как и в v11.
+    // Флаги AppState.playerRunning / isPaused держим в актуальном состоянии:
+    // по ним работает пауза по морганию (app-blink-camera.js → pauseTraining()).
+    function setRunningUi(running, paused) {
+        const st = global.AppState;
+        if (st) {
+            st.playerRunning = !!running;
+            st.isPaused = !!paused;
+        }
+        const btnPlay = document.getElementById('btn-player');
+        if (btnPlay) btnPlay.disabled = !!running;
+        const btnPause = document.getElementById('btn-pause-player');
+        if (btnPause) {
+            btnPause.textContent = paused ? '\u25B6 Продолжить' : '\u23F8 Пауза';
+            btnPause.title = paused ? 'Продолжить' : 'Пауза';
+        }
+    }
+
+    function showPauseModal() {
+        const m = document.getElementById('pause-modal');
+        if (m) m.style.display = 'flex';
+    }
+    function hidePauseModal() {
+        const m = document.getElementById('pause-modal');
+        if (m) m.style.display = 'none';
+    }
 
     // Снимает предыдущий запуск (повторное ▶): движок останавливается, а не
     // «доигрывает» сценарий в скрытый оверлей, как это было в v10.
@@ -43,6 +76,30 @@
         active = null;
         a.teardown();
         a.cleanupUi();
+    }
+
+    // ==================== УПРАВЛЕНИЕ ЗАПУСКОМ (⏸ / ⏹ / пауза) ====================
+    function stop() {
+        hidePauseModal();
+        stopActive();
+    }
+    function togglePause() {
+        if (!active) return false;
+        return active.isPaused() ? active.resume() : active.pause();
+    }
+    // Пауза по морганию (app-blink-camera.js → pauseTraining()): движок стоит,
+    // поверх — модалка «Пауза» с «Продолжить» / «Выход».
+    function pauseTraining() {
+        if (!active) return false;
+        if (!active.pause()) return false;
+        showPauseModal();
+        return true;
+    }
+    function resumeTraining() {
+        if (!active) return false;
+        hidePauseModal();
+        if (!active.isPaused()) return false;
+        return active.resume();
     }
 
     function startPlayer() {
@@ -89,6 +146,7 @@
         // Ни того, ни другого движок не знает: это свойства узла, которые
         // накладываются на уже нарисованный стимул.
         let blinkTimer = null;
+        let lastStimulus = null; // последний показанный стимул (для возврата с паузы)
 
         function stopBlink() {
             if (blinkTimer != null) {
@@ -135,13 +193,11 @@
 
         function onEvent(type, payload) {
             if (type === 'stimulus') {
-                const node = rawById.get(String(payload.nodeId)) || null;
-                applyBlur(node);
+                lastStimulus = payload;
+                decorate(payload);
                 if (payload.dynamic) {
-                    stopBlink();
                     console.log('[app-player] Запуск узла:', payload.nodeId, '| ЖС, кадр', (payload.frameIndex || 0) + 1, '| направление:', payload.direction);
                 } else {
-                    startBlink(node);
                     console.log('[app-player] Запуск узла:', payload.nodeId, '| направление:', payload.direction);
                 }
                 return;
@@ -160,6 +216,9 @@
             }
             if (type === 'session-finished') {
                 document.removeEventListener('keydown', onKeyDown);
+                // Пауза после конца сценария уже ничего не остановит — кнопку гасим.
+                const btnPause = document.getElementById('btn-pause-player');
+                if (btnPause) btnPause.disabled = true;
                 console.log(payload.reason === 'end-of-graph'
                     ? '[app-player] Граф завершён'
                     : `[app-player] Сценарий завершён: ${payload.reason}`);
@@ -168,6 +227,33 @@
             if (type === 'stopped') {
                 console.log('[app-player] Плеер остановлен');
             }
+        }
+
+        // ==================== ПАУЗА / ПРОДОЛЖЕНИЕ ЗАПУСКА ====================
+        // Хост прячет стимул на паузе (как в плеере пациента), а движок сам
+        // перерисовывает текущий вид на resume() — см. player-engine.js.
+        function pauseRun() {
+            if (!engine.pause()) return false;
+            hideStimulus();
+            setRunningUi(true, true);
+            return true;
+        }
+        function resumeRun() {
+            if (!engine.resume()) return false;
+            if (lastStimulus) decorate(lastStimulus); // мерцание/дефокус поверх кадра
+            setRunningUi(true, false);
+            return true;
+        }
+        function isPausedRun() {
+            return engine.getState().phase === 'paused';
+        }
+
+        // Мерцание и дефокус — по данным последнего показанного стимула.
+        function decorate(payload) {
+            const node = rawById.get(String(payload.nodeId)) || null;
+            applyBlur(node);
+            if (payload.dynamic) stopBlink();
+            else startBlink(node);
         }
 
         // v10 ждал ответ ровно `duration` секунд и поле `response` не читал
@@ -242,18 +328,20 @@
         // ==================== ВЫХОД В РЕДАКТОР ====================
         function teardown() {
             stopBlink();
+            lastStimulus = null;
             document.removeEventListener('keydown', onKeyDown);
             if (stim) stim.style.filter = 'none';
             engine.stop(); // снимает таймеры и кадр ЖС, скрывает стимул
         }
 
         function cleanupUi() {
+            hidePauseModal();
             if (stimDisplay) stimDisplay.style.display = 'none';
             if (canvas) canvas.style.display = 'block';
             if (myArrows) myArrows.style.display = 'none';
             exitBtn.remove();
-            const btnPlay = document.getElementById('btn-player');
-            if (btnPlay) btnPlay.disabled = false;
+            controls.remove();
+            setRunningUi(false, false);
         }
 
         const oldExit = document.getElementById('btn-exit-player');
@@ -275,10 +363,65 @@
         });
         document.body.appendChild(exitBtn);
 
-        active = { teardown, cleanupUi };
+        // ==================== КНОПКИ ОВЕРЛЕЯ: ⏸ / ⏹ ====================
+        // Оверлей занимает весь экран, поэтому управление — рядом с «Выйти».
+        const oldControls = document.getElementById('my-player-controls');
+        if (oldControls) oldControls.remove();
+
+        const controls = document.createElement('div');
+        controls.id = 'my-player-controls';
+        controls.style.cssText = `
+            position: fixed; top: 20px; right: 230px; z-index: 10002;
+            display: flex; gap: 10px;
+        `;
+
+        function controlBtn(id, text, title, onClick) {
+            const b = document.createElement('button');
+            b.id = id;
+            b.textContent = text;
+            b.title = title;
+            b.style.cssText = `
+                background: #1e1e28; color: white; border: 2px solid #3f3f46;
+                border-radius: 6px; padding: 10px 18px; font-size: 15px;
+                font-weight: bold; cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+                font-family: 'Segoe UI', sans-serif;
+            `;
+            b.addEventListener('click', (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                onClick();
+            });
+            return b;
+        }
+
+        controls.appendChild(
+            controlBtn('btn-pause-player', '\u23F8 Пауза', 'Пауза', () => {
+                togglePause();
+                console.log('[app-player] Пауза/продолжение:', isPausedRun() ? 'пауза' : 'продолжение');
+            })
+        );
+        controls.appendChild(
+            controlBtn('btn-stop-player', '\u23F9 Стоп', 'Стоп', () => {
+                stop();
+                console.log('[app-player] Стоп');
+            })
+        );
+        document.body.appendChild(controls);
+
+        active = { engine, teardown, cleanupUi, pause: pauseRun, resume: resumeRun, isPaused: isPausedRun };
+        setRunningUi(true, false);
         engine.start();
     }
 
-    global.AppPlayer = { startPlayer };
-    console.log('[AppPlayer] loaded (v11 — хост над PlayerEngine)');
+    global.AppPlayer = {
+        startPlayer,
+        stop,
+        togglePause,
+        pauseTraining,
+        resumeTraining,
+        isRunning: () => !!active,
+        isPaused: () => !!active && active.isPaused(),
+        getState: () => (active ? active.engine.getState() : null)
+    };
+    console.log('[AppPlayer] loaded (v12 — хост над PlayerEngine + ⏸/⏹)');
 })(window);

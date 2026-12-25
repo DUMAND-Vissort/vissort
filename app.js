@@ -493,7 +493,6 @@ const PHYSIOLOGICAL_PHASES = window.AppGenerator.PHYSIOLOGICAL_PHASES;
 function generateId() { return window.AppEditor.generateId(); }
 function getNode(id) { return window.AppEditor.getNode(id); }
 function canAddConnection(fromId, toId, isLoop) { return window.AppEditor.canAddConnection(fromId, toId, isLoop); }
-function buildPlayQueue() { return window.AppEditor.buildPlayQueue(); }
 function nodeToReadingParams(node) { return window.AppEditor.nodeToReadingParams(node); }
 function defaultCompareCellParams() { return window.AppEditor.defaultCompareCellParams(); }
 function createNewNode(type, x, y) { return window.AppEditor.createNewNode(type, x, y); }
@@ -854,42 +853,16 @@ function closeFontPicker() {
     if (m) m.classList.remove('visible');
 }
 
-// === Плеер-превью: обёртки на app-player-preview.js (2026-10-15) ===
-function displayStimulus(html, bgColor) { return window.AppPlayerPreview.displayStimulus(html, bgColor); }
-function hideStimulus() { return window.AppPlayerPreview.hideStimulus(); }
-function updateCounters() { return window.AppPlayerPreview.updateCounters(); }
+// === Плеер редактора: обёртки на app-player.js (AppPlayer → player-engine.js) ===
+// Превью-плеер (app-player-preview.js) удалён 23.12.2026: ▶ в админке и клинике
+// идёт через AppPlayer, а его очередь/серии/чтение/сравнение были мёртвым кодом.
 function startPlayer() { if (window.AppPlayer) return window.AppPlayer.startPlayer(); else console.warn('[app] AppPlayer не найден'); }
-function startAutoTraining() { return window.AppPlayerPreview.startAutoTraining(); }
-function playNodesSequence() { return window.AppPlayerPreview.playNodesSequence(); }
-function playNextQueuedNode() { return window.AppPlayerPreview.playNextQueuedNode(); }
-function playCompareNodeSeries(node) { return window.AppPlayerPreview.playCompareNodeSeries(node); }
-function playNextCompareRound(node) { return window.AppPlayerPreview.playNextCompareRound(node); }
-function finishCompareNodeSeries(node) { return window.AppPlayerPreview.finishCompareNodeSeries(node); }
-function playStimulusNodeSeries(node) { return window.AppPlayerPreview.playStimulusNodeSeries(node); }
-function finishStimulusNodeSeries(node) { return window.AppPlayerPreview.finishStimulusNodeSeries(node); }
-function playReadingNode(node) { return window.AppPlayerPreview.playReadingNode(node); }
-function finishReadingNodeAuto() { return window.AppPlayerPreview.finishReadingNodeAuto(); }
-function finishReadingNode() { return window.AppPlayerPreview.finishReadingNode(); }
-function startReadingNodeTimer(sec) { return window.AppPlayerPreview.startReadingNodeTimer(sec); }
-function stopReadingNodeTimer() { return window.AppPlayerPreview.stopReadingNodeTimer(); }
-function startReadingModeAuto() { return window.AppPlayerPreview.startReadingModeAuto(); }
-function showNextStimulus() { return window.AppPlayerPreview.showNextStimulus(); }
-function finishSeries() { return window.AppPlayerPreview.finishSeries(); }
-function showNextComparison() { return window.AppPlayerPreview.showNextComparison(); }
-function showDirectionComparison() { return window.AppPlayerPreview.showDirectionComparison(); }
-function showFindSameComparison() { return window.AppPlayerPreview.showFindSameComparison(); }
-function showFindSameComparisonInternal(pc) { return window.AppPlayerPreview.showFindSameComparisonInternal(pc); }
-function handleFindSameClick(idx) { return window.AppPlayerPreview.handleFindSameClick(idx); }
-function createCellElement(cell, params, direction, idx) { return window.AppPlayerPreview.createCellElement(cell, params, direction, idx); }
-function defaultCellParams() { return window.AppPlayerPreview.defaultCellParams(); }
-function processComparisonAnswer(isCorrect) { return window.AppPlayerPreview.processComparisonAnswer(isCorrect); }
-function handleDirectionAnswer(direction) { return window.AppPlayerPreview.handleDirectionAnswer(direction); }
-function handleCompareDirectionAnswer(answer) { return window.AppPlayerPreview.handleCompareDirectionAnswer(answer); }
-function stopPlayer() { return window.AppPlayerPreview.stopPlayer(); }
-function togglePause() { return window.AppPlayerPreview.togglePause(); }
-function pauseTraining() { return window.AppPlayerPreview.pauseTraining(); }
-function resumeTraining() { return window.AppPlayerPreview.resumeTraining(); }
-function exitTrainingFromPause() { return window.AppPlayerPreview.exitTrainingFromPause(); }
+function stopPlayer() { if (window.AppPlayer) return window.AppPlayer.stop(); }
+function togglePause() { if (window.AppPlayer) return window.AppPlayer.togglePause(); }
+function pauseTraining() { if (window.AppPlayer) return window.AppPlayer.pauseTraining(); }
+function resumeTraining() { if (window.AppPlayer) return window.AppPlayer.resumeTraining(); }
+// «✕ Выход» в модалке паузы = тот же стоп, что и ⏹
+function exitTrainingFromPause() { if (window.AppPlayer) return window.AppPlayer.stop(); }
 
 function switchMode(mode) {
     currentMode = mode;

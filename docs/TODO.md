@@ -210,6 +210,8 @@
 - `admin.html` — подключён `app-player-preview.js` между `app-state.js` и `app.js`.
 - Тесты: 28 passed.
 
+> **23.12.2026:** результат этой фазы удалён как мёртвый код — `app-player-preview.js` (его `startPlayer` больше никто не звал), 34 обёртки в `app.js` и `AppEditorCore.buildPlayQueue`. ▶ в редакторе и клинике идёт через `AppPlayer` (`app-player.js` → `player-engine.js`); код превью — в истории: `git show 6ca55c9:app-player-preview.js`. См. HANDOFF §7.
+
 ### Коммит
 
 - `c4cc5b1` §A2-v2 (Фаза 5): вынести плеер-превью (34 функции, 1277 строк)

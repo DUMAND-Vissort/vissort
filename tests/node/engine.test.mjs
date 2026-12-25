@@ -265,6 +265,49 @@ test('пауза: кадр ЖС продолжается с того же t', ()
     assert.ok(h.renders.some((r) => r.html === expected(node, f, 1, dir).html));
 });
 
+test('пауза: возврат перерисовывает статичный стимул (хост прячет его на паузе)', () => {
+    const h = makeHost();
+    const e = PE.create({ host: h.host, program: staticProgram({ seriesSize: 1, duration: 5 }) });
+    e.start();
+    assert.equal(h.renders.length, 1);
+
+    sb.advance(500);
+    assert.equal(e.pause(), true);
+    assert.equal(h.renders.length, 1, 'на паузе движок сам не рисует');
+
+    assert.equal(e.resume(), true);
+    assert.equal(h.renders.length, 2, 'resume возвращает стимул на экран');
+    assert.equal(h.renders[1].html, h.renders[0].html);
+    assert.deepEqual(sb.plain(h.renders[1].bg), sb.plain(h.renders[0].bg));
+
+    // и шаг доводится до таймаута уже после возврата
+    sb.advance(4500);
+    assert.equal(h.saved.length, 1);
+    assert.equal(h.saved[0].outcome, 'timeout');
+});
+
+test('пауза: возврат в окно ответа ЖС рисует последний кадр (t = 1)', () => {
+    const f = frameSpec({ lifecycle: { delay1: 0, duration: 1, responseTime: 5, delay2: 0 } });
+    const node = staticProgram({ seriesSize: 1, params: { stimulusDynamic: { active: true, frames: [f] } } });
+    const h = makeHost();
+    const e = PE.create({ host: h.host, program: node });
+    e.start();
+    const dir = e.getState().direction;
+
+    sb.advance(1000); // t = 1 → окно показа ответа
+    assert.equal(e.getState().phase, 'show');
+
+    assert.equal(e.pause(), true);
+    const before = h.renders.length;
+    assert.equal(e.resume(), true);
+    assert.equal(h.renders.length, before + 1, 'resume рисует текущий кадр');
+    assert.deepEqual(pick(h.renders.at(-1)), expected(node, f, 1, dir));
+
+    sb.advance(5000);
+    assert.equal(h.saved.length, 1);
+    assert.equal(h.saved[0].outcome, 'timeout');
+});
+
 test('stop: серия прерывается, таймеры сняты', () => {
     const h = makeHost();
     const e = PE.create({ host: h.host, program: staticProgram({ seriesSize: 3, duration: 1 }) });
