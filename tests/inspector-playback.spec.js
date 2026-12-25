@@ -2,23 +2,23 @@ import { test, expect } from '@playwright/test';
 
 // Проигрывание СЦЕНАРИЯ из инспектора (admin.html, кнопка ▶ #btn-player).
 //
-// Важно: ▶ в админке запускает AppPlayer (app-player.js, «Версия 10») — см. app.js:861
+// Важно: ▶ в админке запускает AppPlayer (app-player.js) — см. app.js:861
 // (`startPlayer()` → `window.AppPlayer.startPlayer()`), а НЕ AppPlayerPreview
 // (её очередь playQueue / «Проигрывание узлов завершено.» / кнопки ⏹ ⏸ из ▶ недоступны).
-// Поведение AppPlayer, которое здесь и проверяется:
-//   • старт — первый узел с isStart && isActive, дальше по связям без outcome;
-//   • статический узел: показ ровно `node.duration` СЕКУНД, ожидание ответа
+// С 23.12.2026 AppPlayer — тонкий хост над player-engine.js: клиническая логика
+// (показ, серия, исход, ветвление, остановка) в движке, в app-player.js остались
+// оверлей, стрелки, клавиатура, мерцание/дефокус и «Выйти в редактор».
+// Поведение этого пути, которое здесь и проверяется:
+//   • старт — первый узел с isStart && isActive, дальше по связям (без outcome);
+//   • статический узел: показ `node.duration` СЕКУНД, ожидание ответа
 //     (стрелки #my-response-arrows или клавиатура) либо таймаут → следующий узел;
-//   • ЖС-узел: кадр через VissortCore.playDynamicStimulus (`seriesSize` повторов),
-//     цвета — по шкале D (PHYSIO_SCALE / colorTable), фон — цвет шага bg.startD;
+//   • ЖС-узел: кадр через player-engine.js + vissort-stimulus.js (`seriesSize`
+//     повторов), цвета — по шкале D (PHYSIO_SCALE / colorTable), фон — шаг bg.startD;
 //   • конец графа: «Граф завершён» (консоль), оверлей #stim-display остаётся открытым,
-//     выход из плеера — кнопка «✕ Выйти в редактор» (#btn-exit-player).
-//
-// ТЕХДОЛГ (найдено этим тестом, к движку отношения не имеет): «Выйти в редактор» не
-// останавливает сценарий — уже запущенный кадр/таймеры доигрывают в скрытый оверлей
-// (`display:none`), а `node.onFrameEnd` продолжает идти по графу. Кнопки ⏹/⏸ в этом
-// режиме остаются disabled. Это и есть мотивация переводить плееры на player-engine.js
-// (у него есть stop()/пауза состояния).
+//     выход из плеера — кнопка «✕ Выйти в редактор» (#btn-exit-player);
+//   • «Выйти в редактор» останавливает сценарий (engine.stop()): раньше (v10) кадр
+//     и таймеры доигрывали в скрытый оверлей, а `onFrameEnd` шёл дальше по графу —
+//     это закрыто переходом на движок, см. последний тест.
 
 async function mockAdminLogin(page) {
     const fakeUser = {
@@ -288,5 +288,52 @@ test.describe('Сценарий в инспекторе: проигрывани�
         // И через секунду плеер сам не «воскресает»
         await page.waitForTimeout(1000);
         expect(await page.evaluate(() => document.getElementById('stim').innerHTML)).toBe('');
+    });
+
+    test('«Выйти в редактор» посреди ЖС останавливает кадр (v10 доигрывал его в скрытом оверлее)', async ({ page }) => {
+        await openAdmin(page);
+        // Один узел — ЖС с переходом на 12 с. Если кадр не остановлен, он продолжит
+        // перерисовывать #stim уже после выхода (так вёл себя AppPlayer v10: rAF-цикл
+        // и таймеры жили дальше, а граф шёл дальше в оверлей display:none).
+        await addStimNode(page);
+        await page.check('#dyn-enabled');
+        await setFields(page, {
+            ...LIVE_FRAME_1S,
+            'dyn-duration': 12,
+            'dyn-response': 0,
+            'dyn-delay1': 0,
+            'dyn-bg-start': 1,
+            'dyn-bg-end': 1
+        });
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+        await page.evaluate(() => {
+            const st = window.AppState;
+            Object.assign(st.nodes[0], { duration: 0.4, seriesSize: 1, isStart: true, isActive: true });
+        });
+
+        await page.click('#btn-player');
+        await waitLiveFrame(page);
+
+        await page.click('#btn-exit-player');
+        await page.waitForTimeout(100);
+        expect(await page.evaluate(() => document.getElementById('stim').innerHTML || '')).toBe('');
+
+        // Через полсекунды кадр не «воскрес» в скрытом оверлее
+        await page.waitForTimeout(500);
+        const after = await page.evaluate(() => ({
+            html: document.getElementById('stim').innerHTML || '',
+            path: !!document.querySelector('#stim svg path'),
+            display: document.getElementById('stim-display').style.display,
+            arrowsShown: document.getElementById('my-response-arrows')?.style.display
+        }));
+        expect(after.path).toBe(false);
+        expect(after.html).toBe('');
+        expect(after.display).toBe('none');
+        expect(after.arrowsShown).toBe('none');
+
+        // И через секунду тоже — на v10 кадр всё ещё шёл бы (12 с), а он уже 1.9 с
+        await page.waitForTimeout(1000);
+        expect(await page.evaluate(() => document.getElementById('stim').innerHTML || '')).toBe('');
     });
 });

@@ -1,5 +1,12 @@
-﻿// ============================================================
-// app-player.js — Версия 10 (свои кнопки-стрелки)
+// ============================================================
+// app-player.js — плеер редактора (admin.html, кнопка ▶)
+//
+// Версия 11: на PlayerEngine. Клиническая логика (что показать, сколько
+// держать и ждать ответ, серия, исход, ветвление графа, остановка) живёт
+// в player-engine.js + vissort-stimulus.js. Здесь остался только «хост»:
+// оверлей #stim-display, свои кнопки-стрелки #my-response-arrows,
+// клавиатура, мерцание/дефокус и кнопка «✕ Выйти в редактор».
+// Загружать ПОСЛЕ vissort-core.js, vissort-stimulus.js, player-engine.js.
 // ============================================================
 (function (global) {
     'use strict';
@@ -12,6 +19,31 @@
         left: '\u0432\u043b\u0435\u0432\u043e',
         right: '\u0432\u043f\u0440\u0430\u0432\u043e'
     };
+    const ALL_DIRS = [DIR.up, DIR.down, DIR.left, DIR.right];
+    const ARROW = {
+        [DIR.up]: '\u25B2',
+        [DIR.down]: '\u25BC',
+        [DIR.left]: '\u25C0',
+        [DIR.right]: '\u25B6'
+    };
+    const KEY_DIR = {
+        ArrowUp: DIR.up,
+        ArrowDown: DIR.down,
+        ArrowLeft: DIR.left,
+        ArrowRight: DIR.right
+    };
+
+    let active = null; // текущий запуск: { teardown, cleanupUi }
+
+    // Снимает предыдущий запуск (повторное ▶): движок останавливается, а не
+    // «доигрывает» сценарий в скрытый оверлей, как это было в v10.
+    function stopActive() {
+        const a = active;
+        if (!a) return;
+        active = null;
+        a.teardown();
+        a.cleanupUi();
+    }
 
     function startPlayer() {
         const nodes = global.AppState?.nodes || [];
@@ -20,11 +52,19 @@
             console.warn('[app-player] Нет стартового узла (isStart = true)');
             return;
         }
+        if (!global.PlayerEngine || !global.VissortStimulus) {
+            console.error('[app-player] Не загружены player-engine.js / vissort-stimulus.js');
+            return;
+        }
+
+        stopActive();
 
         const stimDisplay = document.getElementById('stim-display');
         const stim = document.getElementById('stim');
         const canvas = document.getElementById('canvas');
-        const responseBtns = document.getElementById('response-buttons');
+        // Сырые узлы — нужны только для свойств, которых движок не знает
+        // (мерцание, дефокус): приходят по id в событиях движка.
+        const rawById = new Map(nodes.map(n => [String(n.id), n]));
 
         if (canvas) canvas.style.display = 'none';
         if (stimDisplay) {
@@ -45,7 +85,122 @@
             stim.style.height = '100%';
         }
 
-        // === СВОИ КНОПКИ-СТРЕЛКИ ===
+        // ==================== МЕРЦАНИЕ И ДЕФОКУС ====================
+        // Ни того, ни другого движок не знает: это свойства узла, которые
+        // накладываются на уже нарисованный стимул.
+        let blinkTimer = null;
+
+        function stopBlink() {
+            if (blinkTimer != null) {
+                clearInterval(blinkTimer);
+                blinkTimer = null;
+            }
+        }
+
+        // Мерцание — как в v10: цвет пути `#stim svg path` переключается A/B каждые
+        // blinkIntervalMs (`blinkDuty` и `blinkCount` плеер по-прежнему не использует).
+        function startBlink(node) {
+            stopBlink();
+            if (!stim || !node || !node.blinkEnabled) return;
+            const colorA = node.blinkColorA || { r: 255, g: 0, b: 0 };
+            const colorB = node.blinkColorB || { r: 0, g: 0, b: 255 };
+            let on = true;
+            blinkTimer = setInterval(() => {
+                on = !on;
+                const c = on ? colorA : colorB;
+                const path = stim.querySelector('svg path');
+                if (path) path.setAttribute('fill', `rgb(${c.r},${c.g},${c.b})`);
+            }, node.blinkIntervalMs || 500);
+        }
+
+        // Дефокус периферии: dfPeriBlur (%) → blur 0…20 px на весь стимул.
+        // В v10 фильтр ставился только в статике и «залипал» на следующем узле —
+        // теперь всегда соответствует текущему.
+        function applyBlur(node) {
+            if (!stim) return;
+            const px = node && node.dfEnabled && node.dfPeriBlur > 0 ? (node.dfPeriBlur / 100) * 20 : 0;
+            stim.style.filter = px > 0 ? `blur(${px}px)` : 'none';
+        }
+
+        // ==================== ХОСТ ДВИЖКА ====================
+        function renderVisual(visual) {
+            if (stim) stim.innerHTML = visual.html;
+            if (stimDisplay) stimDisplay.style.backgroundColor = `rgb(${visual.bg.r},${visual.bg.g},${visual.bg.b})`;
+        }
+
+        function hideStimulus() {
+            stopBlink();
+            if (stim) stim.innerHTML = '';
+        }
+
+        function onEvent(type, payload) {
+            if (type === 'stimulus') {
+                const node = rawById.get(String(payload.nodeId)) || null;
+                applyBlur(node);
+                if (payload.dynamic) {
+                    stopBlink();
+                    console.log('[app-player] Запуск узла:', payload.nodeId, '| ЖС, кадр', (payload.frameIndex || 0) + 1, '| направление:', payload.direction);
+                } else {
+                    startBlink(node);
+                    console.log('[app-player] Запуск узла:', payload.nodeId, '| направление:', payload.direction);
+                }
+                return;
+            }
+            if (type === 'step-finished') {
+                if (payload.answer != null) {
+                    console.log(`[app-player] Ответ: ${payload.answer}, правильный: ${payload.direction}, верно: ${payload.isCorrect}`);
+                } else {
+                    console.log(`[app-player] Таймаут: ${payload.nodeId} (шаг ${payload.seriesStep + 1})`);
+                }
+                return;
+            }
+            if (type === 'series-finished') {
+                console.log(`[app-player] Серия завершена: ${payload.nodeId}, исход: ${payload.outcome}`);
+                return;
+            }
+            if (type === 'session-finished') {
+                document.removeEventListener('keydown', onKeyDown);
+                console.log(payload.reason === 'end-of-graph'
+                    ? '[app-player] Граф завершён'
+                    : `[app-player] Сценарий завершён: ${payload.reason}`);
+                return;
+            }
+            if (type === 'stopped') {
+                console.log('[app-player] Плеер остановлен');
+            }
+        }
+
+        // v10 ждал ответ ровно `duration` секунд и поле `response` не читал
+        // (у узлов редактора оно в миллисекундах, по умолчанию 1000). Движок
+        // складывает «Показ + Ожидание ответа», поэтому здесь `response` обнуляем —
+        // поведение ▶ остаётся прежним. ЖС это не касается: там тайминги кадра
+        // свои (frame.lifecycle, секунды) и движок берёт их сам.
+        const programNodes = nodes.map(n => (n.response != null ? Object.assign({}, n, { response: 0 }) : n));
+
+        const host = {
+            now: () => (global.performance ? global.performance.now() : Date.now()),
+            schedule: (fn, ms) => setTimeout(fn, ms),
+            cancel: (id) => clearTimeout(id),
+            raf: (fn) => requestAnimationFrame(fn),
+            cancelRaf: (id) => cancelAnimationFrame(id),
+            random: Math.random,
+            // Острота/дистанция/PPI берутся из узла (как в v10): host.metrics не задаём.
+            acuityToSizePx: (acuity, distance, ppi) => global.VissortCore.acuityToSizePx(acuity, distance, ppi),
+            render: renderVisual,
+            hide: hideStimulus,
+            onEvent: onEvent
+        };
+
+        const engine = global.PlayerEngine.create({
+            program: {
+                nodes: programNodes,
+                connections: global.AppState?.connections || [],
+                startId: startNode.id
+            },
+            host
+        });
+
+        // ==================== ВВОД: СТРЕЛКИ И КЛАВИАТУРА ====================
         let myArrows = document.getElementById('my-response-arrows');
         if (myArrows) myArrows.remove();
 
@@ -56,9 +211,9 @@
             display: flex; gap: 10px; z-index: 10005;
         `;
 
-        [DIR.up, DIR.down, DIR.left, DIR.right].forEach(dir => {
+        ALL_DIRS.forEach(dir => {
             const btn = document.createElement('button');
-            btn.textContent = dir === DIR.up ? '\u25B2' : dir === DIR.down ? '\u25BC' : dir === DIR.left ? '\u25C0' : '\u25B6';
+            btn.textContent = ARROW[dir];
             btn.dataset.dir = dir;
             btn.style.cssText = `
                 width: 64px; height: 64px; border-radius: 12px;
@@ -70,16 +225,37 @@
                 e.stopPropagation();
                 e.preventDefault();
                 console.log('[my-arrow] Клик:', dir);
-                if (window._currentHandleAnswer) {
-                    window._currentHandleAnswer(dir);
-                }
+                engine.answer(dir);
             });
             myArrows.appendChild(btn);
         });
-
         document.body.appendChild(myArrows);
 
-        // === КНОПКА ВЫХОДА ===
+        // Один слушатель на запуск (в v10 он добавлялся на каждый шаг и снимался
+        // только по таймауту — после ответа оставался висеть).
+        function onKeyDown(e) {
+            const dir = KEY_DIR[e.key];
+            if (dir) engine.answer(dir);
+        }
+        document.addEventListener('keydown', onKeyDown);
+
+        // ==================== ВЫХОД В РЕДАКТОР ====================
+        function teardown() {
+            stopBlink();
+            document.removeEventListener('keydown', onKeyDown);
+            if (stim) stim.style.filter = 'none';
+            engine.stop(); // снимает таймеры и кадр ЖС, скрывает стимул
+        }
+
+        function cleanupUi() {
+            if (stimDisplay) stimDisplay.style.display = 'none';
+            if (canvas) canvas.style.display = 'block';
+            if (myArrows) myArrows.style.display = 'none';
+            exitBtn.remove();
+            const btnPlay = document.getElementById('btn-player');
+            if (btnPlay) btnPlay.disabled = false;
+        }
+
         const oldExit = document.getElementById('btn-exit-player');
         if (oldExit) oldExit.remove();
 
@@ -94,208 +270,15 @@
             font-family: 'Segoe UI', sans-serif;
         `;
         exitBtn.addEventListener('click', () => {
-            hideStimulus();
-            if (stimDisplay) stimDisplay.style.display = 'none';
-            if (canvas) canvas.style.display = 'block';
-            if (myArrows) myArrows.style.display = 'none';
-            exitBtn.remove();
-            const btnPlay = document.getElementById('btn-player');
-            if (btnPlay) btnPlay.disabled = false;
+            stopActive();
             console.log('[app-player] Выход в редактор');
         });
         document.body.appendChild(exitBtn);
 
-        function displayStimulus(html, bg) {
-            if (stim) stim.innerHTML = html;
-            if (stimDisplay) stimDisplay.style.backgroundColor = `rgb(${bg.r},${bg.g},${bg.b})`;
-        }
-
-        function hideStimulus() {
-            if (stim) stim.innerHTML = '';
-        }
-
-        function playNode(node) {
-            if (!node) return;
-            console.log('[app-player] Запуск узла:', node.id);
-
-            if (typeof node._step === 'undefined') node._step = 0;
-            const seriesSize = node.seriesSize || 6;
-
-            if (node.params?.stimulusDynamic?.active) {
-                const frames = node.params.stimulusDynamic.frames || [];
-                if (frames.length === 0) { console.warn('[app-player] Нет кадров в ЖС'); return; }
-                
-                const frameIndex = node._step % frames.length;
-
-                global.PlayerCore.playDynamicStimulus(node, {
-                    frameIndex: frameIndex,
-                    state: { get playerRunning() { return true; }, get isPaused() { return false; } },
-                    callbacks: {
-                        displayStimulus: displayStimulus,
-                        hideStimulus: hideStimulus,
-                        onFrameEnd: () => {
-                            hideStimulus();
-                            node._step++;
-                            if (node._step >= seriesSize) {
-                                node._step = 0;
-                                playNextNode(node, 'timeout');
-                            } else {
-                                playNode(node);
-                            }
-                        }
-                    },
-                    getStimDisplay: () => stimDisplay
-                });
-            } else {
-                playSimpleStimulus(node);
-            }
-        }
-
-        function playSimpleStimulus(node) {
-            console.log('[app-player] Обычный стимул:', node.id);
-            
-            let dir;
-            if (node.isActive) {
-                const d = [DIR.up, DIR.down, DIR.left, DIR.right];
-                dir = d[Math.floor(Math.random() * d.length)];
-            } else {
-                dir = node.stimDirectionFixed || DIR.up;
-            }
-
-            const dist = node.stimDistance || 1;
-            const ppi = node.stimPPI || 96;
-            const acuity = node.stimAcuity || 1.0;
-            const eff = global.VissortCore.acuityToSizePx(acuity, dist, ppi);
-            const sb = Math.max(0, Math.min(100, node.stimBrightness != null ? node.stimBrightness : 100));
-            const bb = Math.max(0, Math.min(100, node.bgBrightness != null ? node.bgBrightness : 100));
-
-            const svgData = global.VissortCore.getStimulusSVG({
-                stimType: node.stimType || 'LETTER_E',
-                stimDirection: dir,
-                stimR: node.stimR != null ? node.stimR : 255,
-                stimG: node.stimG != null ? node.stimG : 255,
-                stimB: node.stimB != null ? node.stimB : 255,
-                bgR: node.bgR || 0, bgG: node.bgG || 0, bgB: node.bgB || 0, stimBrightness: sb, bgBrightness: bb,
-                // Масштаб — часть вида и в статике: иначе «Масштаб %» работал только в ЖС
-                stimSizeScale: node.stimSizeScale != null ? node.stimSizeScale : 100
-            }, eff);
-
-            displayStimulus(svgData.html, { r: Math.round((node.bgR || 0) * bb / 100), g: Math.round((node.bgG || 0) * bb / 100), b: Math.round((node.bgB || 0) * bb / 100) });
-
-            // === ЕСЛИ "ОЖИДАТЬ ОТВЕТЫ" СНЯТА — ТОЛЬКО ПОКАЗ ===
-            if (node.isActive === false) {
-                console.log('[app-player] Режим "Только показ" (без ожидания ответа)');
-                setTimeout(() => {
-                    hideStimulus();
-                    playNextNode(node, null);
-                }, (node.duration || 5) * 1000);
-                return;
-            }
-
-            const stimEl = document.getElementById('stim');
-            if (stimEl) {
-                let blurPx = (node.dfEnabled && node.dfPeriBlur > 0) ? (node.dfPeriBlur / 100) * 20 : 0;
-                stimEl.style.filter = blurPx > 0 ? `blur(${blurPx}px)` : 'none';
-            }
-
-            if (node.seriesSize === undefined) node.seriesSize = 6;
-
-            let blinkInterval = null;
-            if (node.blinkEnabled) {
-                let blinkOn = true;
-                const blinkColorA = node.blinkColorA || { r: 255, g: 0, b: 0 };
-                const blinkColorB = node.blinkColorB || { r: 0, g: 0, b: 255 };
-                blinkInterval = setInterval(() => {
-                    if (!stimEl) return;
-                    blinkOn = !blinkOn;
-                    const color = blinkOn ? blinkColorA : blinkColorB;
-                    const path = stimEl.querySelector('svg path');
-                    if (path) path.setAttribute('fill', `rgb(${color.r},${color.g},${color.b})`);
-                }, node.blinkIntervalMs || 500);
-            }
-            
-            let answered = false;
-            const duration = (node.duration || 5) * 1000;
-
-            const handleAnswer = (userDir) => {
-                if (answered) return;
-                answered = true;
-                if (blinkInterval) clearInterval(blinkInterval);
-                const isCorrect = (userDir === dir);
-                console.log(`[app-player] Ответ: ${userDir}, правильный: ${dir}, верно: ${isCorrect}`);
-                hideStimulus();
-                
-                node._step = (node._step || 0) + 1;
-                if (node._step >= node.seriesSize) {
-                    node._step = 0;
-                    playNextNode(node, isCorrect ? 'correct' : 'wrong');
-                } else {
-                    playNode(node);
-                }
-            };
-            
-            window._currentHandleAnswer = handleAnswer;
-
-            const onKeyDown = (e) => {
-                const keyMap = { 'ArrowUp': DIR.up, 'ArrowDown': DIR.down, 'ArrowLeft': DIR.left, 'ArrowRight': DIR.right };
-                const userDir = keyMap[e.key];
-                if (userDir) handleAnswer(userDir);
-            };
-            document.addEventListener('keydown', onKeyDown);
-
-            setTimeout(() => {
-                if (!answered) {
-                    answered = true;
-                    if (blinkInterval) clearInterval(blinkInterval);
-                    document.removeEventListener('keydown', onKeyDown);
-                    hideStimulus();
-                    node._step = (node._step || 0) + 1;
-                    if (node._step >= node.seriesSize) {
-                        node._step = 0;
-                        playNextNode(node, 'timeout');
-                    } else {
-                        playNode(node);
-                    }
-                }
-            }, duration);
-        }
-		        function playNextNode(node, outcome = null) {
-            const connections = global.AppState?.connections || [];
-            console.log(`[app-player] Ищем следующий узел для ${node.id}. Исход: ${outcome}`);
-
-            if (node.branching && node.branching.enabled && outcome) {
-                let nextConn = connections.find(c => c.fromId === node.id && c.outcome === outcome);
-                if (!nextConn && node.branching.outcomes && node.branching.outcomes[outcome]) {
-                    const targetId = node.branching.outcomes[outcome];
-                    if (targetId) nextConn = { toId: targetId };
-                }
-                if (nextConn) {
-                    const nextNode = global.AppState.nodes.find(n => n.id === nextConn.toId);
-                    if (nextNode) {
-                        console.log(`[app-player] ✅ Переход по ветке "${outcome}" к узлу:`, nextNode.id);
-                        playNode(nextNode);
-                        return;
-                    }
-                }
-                console.log(`[app-player] ⚠ Ветка "${outcome}" не найдена. Завершаем.`);
-                return;
-            }
-
-            const nextConn = connections.find(c => c.fromId === node.id && !c.outcome);
-            if (nextConn) {
-                const nextNode = global.AppState.nodes.find(n => n.id === nextConn.toId);
-                if (nextNode) {
-                    console.log('[app-player] Переход к следующему узлу (обычная связь):', nextNode.id);
-                    playNode(nextNode);
-                    return;
-                }
-            }
-            console.log('[app-player] Граф завершён');
-        }
-
-        playNode(startNode);
+        active = { teardown, cleanupUi };
+        engine.start();
     }
 
     global.AppPlayer = { startPlayer };
-    console.log('[AppPlayer] loaded (v10 — свои стрелки)');
+    console.log('[AppPlayer] loaded (v11 — хост над PlayerEngine)');
 })(window);
