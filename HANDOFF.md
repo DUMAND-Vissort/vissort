@@ -1,13 +1,21 @@
-# Vissort — HANDOFF (актуально на 23.12.2026)
+# Vissort — HANDOFF (актуально на 25.12.2026)
 
+> **Релиз 25.12.2026: ветка влита в `main` и выложена на vissort.com** (merge-коммит `c71184c`, бот поднял `CACHE_VERSION`
+> → `vissort-20261225-c71184c`). Проверено на проде: `admin.html` грузит `player-core.js → vissort-stimulus.js →
+> player-engine.js → app-player.js`, `AppPlayerPreview` = `undefined`, `[AppPlayer] loaded (v12 …)`, `[app] init() failed`
+> в консоли нет; `app-player-preview.js` и `Neyroikonika.pdf` отдают 404. Клиентам с установленным SW после деплоя нужен
+> второй refresh (HTML network-first, JS cache-first).
+>
 > Переписано **по факту кода**. Предыдущая версия (20.11.2026) устарела: в ней `init()` числился сломанным,
 > а яркость — «непроверенной». Оба пункта уже закрыты.
 >
-> Ветка: `feature/branching-wip` (синхронизирована с `origin`).
+> Ветка: `feature/branching-wip` (влита в `main`, ветка сохранена как архив).
 > Коммиты: `b9f83ac` (init/зум), `5fc668e` (яркость/ЖС/кодировка), `9bea25f` (autocomplete), `af6f0f9` (ARCHITECTURE),
 > `9cb48b4` + `77ecebf` (шкала D ↔ λ, LCA), `0665ebc` (единый вид стимула: цвет/яркость/размер в статике и ЖС),
-> `6ca55c9` (плеер редактора → `player-engine.js`, v11), далее — `refactor(player): превью-плеер удалён, ⏸/⏹ на движке (v12)`.
-> Проверка 23.12.2026: `npx playwright test` → 65 passed / 2 skipped (`npm run test:node` → 27 passed), дерево чистое.
+> `6ca55c9` (плеер редактора → `player-engine.js`, v11), `64e4818` (превью-плеер удалён, ⏸/⏹ на движке, v12),
+> `2b45ffb` (фикс `init()` + модалка паузы над оверлеем), `cc4efd0` (precache дозаполнен, PDF в `.gitignore`),
+> `c71184c` (мерж в `main`).
+> Проверка 25.12.2026: `npx playwright test` → 65 passed / 2 skipped (`npm run test:node` → 27 passed), дерево чистое.
 
 ---
 
@@ -125,8 +133,12 @@
 ### П5. Идеи
 - Игра-стрелялка (новый тип узла), dichoptic (анаглиф), стерео (SBS / WebXR).
 
-### П6. Релиз (перед PR в `main`)
-- [ ] `sw.js`: поднять `CACHE_VERSION` (`vissort-20261026-ac1ed69` → дата коммита). Список precache уже поправлен (плеер редактора вместо превью), но JS отдаётся **cache-first**: без смены версии у клиентов с установленным SW останутся старые `app.js`/`app-player.js`.
+### П6. Релиз — сделано 25.12.2026
+- [x] `sw.js`: поднять `CACHE_VERSION` — **делает бот** (`.github/workflows/bump-sw.yml` на push в `main` с `*.js`/`*.html`, кроме `sw.js`): после мержа версия стала `vissort-20261225-c71184c`. Вручную править не нужно, достаточно запушить в `main`.
+- [x] precache дозаполнен (`cc4efd0`): добавлены `player-core.js`, `app-stimulus-editor.js`, `vissort-logger.js`, `vissort-dialog.js`, `tracker.js` — их грузят страницы, но в кэш они не попадали (админка/плеер ломались офлайн). Итого 71 позиция.
+- [x] `Neyroikonika.pdf` (10 МБ) убран из индекса и внесён в `.gitignore` (`cc4efd0`): на прод не уехал (404), локальная копия на диске осталась. В истории ветки `feature/branching-wip` блоб остался — если репозиторий публичный и это важно, потребуется переписать историю ветки.
+- [x] Ветка `feature/branching-wip` влита в `main` (`c71184c`, `--no-ff`), Pages задеплоил, прод проверен (см. блок в шапке).
+- [ ] Шаг 3 (не сделан, следующий): `player-graph.js` на движок — плеер пациента `player.html`/`user.html` пока на старом коде; на прод это не влияет.
 
 ---
 
