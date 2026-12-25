@@ -38,3 +38,6 @@ _prompt-source.txt
 prompt-source*.txt
 *.bak*
 demo 2.exe
+
+# Крупные личные файлы (не коммитить в публичный репозиторий)
+/Neyroikonika.pdf

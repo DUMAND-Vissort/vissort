@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // vissort-core.js
 // Shared utilities for Vissort Studio (admin + player).
 // All functions are exposed via window.VissortCore.
@@ -359,21 +359,31 @@
         };
     }
     function getStimulusSVG(node, size) {
-        if (node.singleCircleEnabled) return getCircleStimulusSVG(node, size);
-        const r = node.stimR || 255;
-        const g = node.stimG || 255;
-        const b = node.stimB || 255;
+        // Масштаб стимула (%) — единый множитель размера для статики и анимации:
+        // в статике приходит из node.stimSizeScale (стартовое значение меню ЖС),
+        // в анимации playDynamicStimulus пересчитывает его на каждом кадре.
+        const scalePct = node.stimSizeScale != null ? node.stimSizeScale : 100;
+        const sz = Math.max(4, Math.round(size * (Math.max(10, Math.min(300, scalePct)) / 100)));
+        if (node.singleCircleEnabled) return getCircleStimulusSVG(node, sz);
+        const sb = Math.max(0, Math.min(100, node.stimBrightness != null ? node.stimBrightness : 100)) / 100;
+        const bb = Math.max(0, Math.min(100, node.bgBrightness != null ? node.bgBrightness : 100)) / 100;
+        const r = Math.round((node.stimR != null ? node.stimR : 255) * sb);
+        const g = Math.round((node.stimG != null ? node.stimG : 255) * sb);
+        const b = Math.round((node.stimB != null ? node.stimB : 255) * sb);
+        const bgR = Math.round((node.bgR || 0) * bb);
+        const bgG = Math.round((node.bgG || 0) * bb);
+        const bgB = Math.round((node.bgB || 0) * bb);
         let html;
         if (node.stimType === 'LANDOLT') {
             html = generateLandoltRing(
-                size,
+                sz,
                 node.stimDirection || DIR.up,
                 r,
                 g,
                 b,
-                node.bgR || 0,
-                node.bgG || 0,
-                node.bgB || 0
+                bgR,
+                bgG,
+                bgB
             );
         } else {
             const am = {};
@@ -381,12 +391,12 @@
             am[DIR.right] = 0;
             am[DIR.down] = 90;
             am[DIR.left] = 180;
-            html = generateLetterE(size, r, g, b, am[node.stimDirection] || 0);
+            html = generateLetterE(sz, r, g, b, am[node.stimDirection] || 0);
         }
         return {
             html: html,
-            bgColor: 'rgb(' + (node.bgR || 0) + ',' + (node.bgG || 0) + ',' + (node.bgB || 0) + ')',
-            size: size
+            bgColor: 'rgb(' + bgR + ',' + bgG + ',' + bgB + ')',
+            size: sz
         };
     }
 
@@ -494,120 +504,245 @@
             b: Math.round(Math.max(0, Math.min(255, linearToRgb(b_lin) * 255)))
         };
     }
-    const colorTable = [
-        { r: 255, g: 0, b: 0 },     { r: 255, g: 50, b: 0 },    { r: 255, g: 100, b: 0 },   { r: 255, g: 150, b: 0 },   { r: 255, g: 200, b: 0 },
-        { r: 255, g: 255, b: 0 },   { r: 200, g: 255, b: 0 },   { r: 150, g: 255, b: 0 },   { r: 100, g: 255, b: 0 },   { r: 50, g: 255, b: 0 },
-        { r: 0, g: 255, b: 0 },     { r: 0, g: 255, b: 50 },    { r: 0, g: 255, b: 100 },   { r: 0, g: 255, b: 150 },   { r: 0, g: 255, b: 200 },
-        { r: 0, g: 255, b: 255 },   { r: 0, g: 200, b: 255 },   { r: 0, g: 150, b: 255 },   { r: 0, g: 100, b: 255 },   { r: 0, g: 50, b: 255 },    { r: 0, g: 0, b: 255 }
-    ];
+    // ==================== ФИЗИОЛОГИЧЕСКАЯ ШКАЛА ДИОПТРИЙ (LCA) ====================
+    // D — это НЕ «яркость» и НЕ «контраст», а продольная хроматическая аберрация глаза
+    // (longitudinal chromatic aberration, LCA): показатель преломления сред глаза падает
+    // с ростом длины волны (нормальная дисперсия, Коши: n(λ) = n0 + B/λ²), поэтому короткие
+    // волны преломляются сильнее и фокусируются ближе к хрусталику (относительная миопия).
+    // Отсюда шкала D ↔ цвет:
+    //     0.0 дптр → красный (≈670 нм, длинноволновой эталон)
+    //     2.0 дптр → сине-фиолетовый (≈423 нм)
+    //
+    // Количественная основа (проверяемая по литературе):
+    //   • n (589 нм): роговица 1.376, влага передней камеры 1.336, хрусталик 1.42→1.386,
+    //     стекловидное тело 1.336; Δn на 400→700 нм ≈ 0.012…0.02 (нормальная дисперсия);
+    //   • редуцированный глаз (Emsley): P = n/r, r = 5.55 мм → P ≈ 60 дптр, поэтому ΔP = Δn/r;
+    //   • измеренная LCA глаза: ≈2.4 дптр на 400→700 нм (Bedford & Wyszecki, 1957;
+    //     Thibos et al., 1992 — модель «chromatic eye»); на 420→670 нм ≈ 2.0 дптр.
+    // Калибровка: CDR(670→400 нм) = 2.4 дптр ⇒ λ(2.0 дптр) ≈ 423 нм, λ(0 дптр) = 670 нм.
+    var PHYSIO = {
+        MAX_D: 2,             // верх шкалы ЖС, дптр
+        REF_NM: 670,          // 0 дптр — длинноволновой красный
+        CDR_670_400: 2.4,     // хроматическая разность рефракции 670→400 нм, дптр
+        LAMBDA_MIN_NM: 380,   // границы видимого диапазона для λ→RGB
+        LAMBDA_MAX_NM: 780
+    };
+    // Коэффициент Коши (дптр·мкм²): D(λ) = K·(1/λ² − 1/λ_ref²), λ в мкм
+    PHYSIO.K = PHYSIO.CDR_670_400 / (1 / Math.pow(0.400, 2) - 1 / Math.pow(0.670, 2));
+
+    // D (дптр) → длина волны (нм): обратная к D(λ) = K·(1/λ² − 1/λ_ref²)
+    function defocusToWavelength(D) {
+        var d = Math.max(0, Math.min(PHYSIO.MAX_D, isFinite(D) ? D : 0));
+        var inv = d / PHYSIO.K + 1 / Math.pow(PHYSIO.REF_NM / 1000, 2);
+        var nm = 1000 / Math.sqrt(inv);
+        return Math.max(PHYSIO.LAMBDA_MIN_NM, Math.min(PHYSIO.LAMBDA_MAX_NM, nm));
+    }
+
+    // Длина волны → RGB: спектральное приближение (Bruton), максимум канала = 255.
+    // Точная колориметрия тут не нужна: абсолютная яркость задаётся «Яркость %»/контрастом.
+    // Спад видимости на краях сохранён, иначе 670 и 646 нм дают одинаковый «чистый красный»
+    // и шаг 0.0 → 0.1 дптр визуально неразличим (V(λ) на 670 нм ≈ 0.06 от максимума).
+    function wavelengthToRgb(nm) {
+        var r = 0, g = 0, b = 0, f = 1;
+        if (nm >= 380 && nm < 440) { r = -(nm - 440) / 60; b = 1; }
+        else if (nm < 490) { g = (nm - 440) / 50; b = 1; }
+        else if (nm < 510) { g = 1; b = -(nm - 510) / 20; }
+        else if (nm < 580) { r = (nm - 510) / 70; g = 1; }
+        else if (nm < 645) { r = 1; g = -(nm - 645) / 65; }
+        else { r = 1; }
+        if (nm > 645) f = Math.max(0.25, 0.65 - 0.0114 * (nm - 670));
+        else if (nm < 420) f = 0.3 + 0.7 * (nm - 380) / 40;
+        var gamma = 0.8; // как в стандартном алгоритме Bruton
+        return {
+            r: Math.round(255 * Math.pow(Math.max(0, r) * f, gamma)),
+            g: Math.round(255 * Math.pow(Math.max(0, g) * f, gamma)),
+            b: Math.round(255 * Math.pow(Math.max(0, b) * f, gamma))
+        };
+    }
+
+    // Название цвета по длине волны — для подписей D в панелях
+    function colorNameByWavelength(nm) {
+        if (nm >= 635) return 'Красный';
+        if (nm >= 590) return 'Оранжевый';
+        if (nm >= 560) return 'Жёлтый';
+        if (nm >= 530) return 'Жёлто-зелёный';
+        if (nm >= 490) return 'Зелёный';
+        if (nm >= 470) return 'Бирюзовый';
+        if (nm >= 440) return 'Голубой';
+        if (nm >= 420) return 'Синий';
+        return 'Фиолетово-синий';
+    }
+
+    // Единая шкала (шаг 0.1 дптр, 0.0…2.0 = 21 точка). ИСТОЧНИК ИСТИНЫ для всех панелей.
+    var PHYSIO_SCALE = (function () {
+        var out = [];
+        for (var i = 0; i <= PHYSIO.MAX_D * 10; i++) {
+            var d = i / 10;
+            var nm = Math.round(defocusToWavelength(d));
+            out.push({ diopters: d, wavelength_nm: nm, name: colorNameByWavelength(nm), rgb: wavelengthToRgb(nm) });
+        }
+        return out;
+    })();
+
+    // Совместимость со старыми панелями/сценами: colorTable[i] = цвет при D = i/10
+    var colorTable = PHYSIO_SCALE.map(function (p) { return p.rgb; });
+
+    // Белый и чёрный — ВНЕ шкалы LCA (у них нет длины волны), поэтому в меню цвета
+    // они стоят первыми отдельными пунктами и передаются строковыми токенами
+    // 'white' / 'black' наравне с числовым D (0…2 дптр).
+    var COLOR_TOKENS = {
+        white: { r: 255, g: 255, b: 255 },
+        black: { r: 0, g: 0, b: 0 }
+    };
+    function isColorToken(v) {
+        return v === 'white' || v === 'black';
+    }
+
+    // Цвет по D (или токену white/black) с линейной интерполяцией между шагами
+    // 0.1 дптр; brightness — % поверх цвета.
+    function getColorByD(D, brightness) {
+        var br = Math.max(0, Math.min(100, isFinite(brightness) ? brightness : 100)) / 100;
+        if (isColorToken(D)) {
+            var tok = COLOR_TOKENS[D];
+            return {
+                r: Math.round(tok.r * br),
+                g: Math.round(tok.g * br),
+                b: Math.round(tok.b * br)
+            };
+        }
+        var d = Math.max(0, Math.min(PHYSIO.MAX_D, isFinite(D) ? D : 0));
+        var idxFloat = d * 10;
+        var i1 = Math.floor(idxFloat);
+        var i2 = Math.min(PHYSIO_SCALE.length - 1, Math.ceil(idxFloat));
+        var t = idxFloat - i1;
+        var c1 = PHYSIO_SCALE[i1].rgb, c2 = PHYSIO_SCALE[i2].rgb;
+        return {
+            r: Math.round((c1.r + (c2.r - c1.r) * t) * br),
+            g: Math.round((c1.g + (c2.g - c1.g) * t) * br),
+            b: Math.round((c1.b + (c2.b - c1.b) * t) * br)
+        };
+    }
 
     // ==================== playDynamicStimulus (общий для preview и графа) ====================
     function playDynamicStimulus(node, opts) {
         var state = opts.state || {};
         var callbacks = opts.callbacks || {};
-        var getStimDisplay = opts.getStimDisplay || function () { return null; };
-        var Voice = opts.Voice || (typeof window !== 'undefined' ? window.Voice : null);
 
         if (!state.playerRunning || state.isPaused) return;
 
         var dyn = node.params.stimulusDynamic;
-        var frame = dyn.frames[0];
+        var frames = (dyn && dyn.frames) ? dyn.frames : [];
+        if (frames.length === 0) return;
 
-        var stimDisplayEl = getStimDisplay();
-        var eff = stimDisplayEl ? Math.min(stimDisplayEl.clientWidth, stimDisplayEl.clientHeight) * 0.8 : 200;
+        // Берем ТОЛЬКО ОДИН кадр по индексу (передается через opts.frameIndex)
+        var frameIndex = opts.frameIndex || 0;
+        if (frameIndex >= frames.length) frameIndex = 0; // Зацикливаем, если кадров меньше, чем серия
+        var frame = frames[frameIndex];
 
-        var startD = (frame.stim && frame.stim.startD != null) ? frame.stim.startD : 0;
-        var endD = (frame.stim && frame.stim.endD != null) ? frame.stim.endD : startD;
-        var duration = (frame.lifecycle.duration || 10) * 1000;
-        var startTime = performance.now();
-        var repeats = frame.repeats || 1;
-        var mode = frame.mode || 'smooth';
-        var currentRepeat = 0;
+        // База размера — та же, что у обычного (статичного) показа: физический размер
+        // по остроте/дистанции/PPI. Раньше здесь брались 80 % контейнера, поэтому при
+        // включении «Динамики» стимул скачком вырастал (100 % кадра ≠ 100 % статики).
+        // Множитель кадра (startSize → endSize, %) применяется дальше через stimSizeScale.
+        var eff = acuityToSizePx(num(node.stimAcuity, 1.0), num(node.stimDistance, 1), num(node.stimPPI, 96));
+        var baseNode = JSON.parse(JSON.stringify(node));
 
-        var getCircleStimulusSVG = global.VissortCore && global.VissortCore.getCircleStimulusSVG;
+        // ==================== ЦВЕТ = ХРОМАТИЧЕСКАЯ ШКАЛА (LCA) ====================
+        // D (0…2 дптр) — продольная хроматическая аберрация глаза: 0 = красный (670 нм),
+        // 2 = сине-фиолетовый (423 нм). Оттенок стимула и фона считается по единой шкале
+        // PHYSIO_SCALE / getColorByD (физика — в разделе «ФИЗИОЛОГИЧЕСКАЯ ШКАЛА ДИОПТРИЙ»).
+        // Яркость и масштаб приходят только из полей кадра (startBright/endBright,
+        // startSize/endSize): скрытых множителей к цвету узла больше нет.
+        function num(v, def) {
+            return typeof v === 'number' && isFinite(v) ? v : def;
+        }
+        function clampBright(v) {
+            return Math.max(0, Math.min(100, isFinite(v) ? v : 100));
+        }
+        function lerpNum(a, b, t) {
+            return a + (b - a) * t;
+        }
 
-        function animateColor() {
+        function renderFrame(frame, t) {
+            var st = frame.stim || {};
+            var bgs = frame.bg || {};
+
+            // D → цвет по физиологической шкале (0 дптр = красный 670 нм … 2 дптр = 423 нм).
+            // Белый/чёрный — вне шкалы (токены 'white'/'black').
+            var stimStart = st.startD != null ? st.startD : 0;
+            var stimEnd = st.endD != null ? st.endD : stimStart;
+            var bgStart = bgs.startD != null ? bgs.startD : 0;
+            var bgEnd = bgs.endD != null ? bgs.endD : bgStart;
+
+            // Оба конца — шаги шкалы: интерполируем D (цвет «плывёт» по спектру).
+            // Если хотя бы один конец — белый/чёрный, D не определён → интерполируем RGB.
+            function baseColor(startVal, endVal, k) {
+                if (typeof startVal === 'number' && typeof endVal === 'number') {
+                    return getColorByD(lerpNum(startVal, endVal, k));
+                }
+                var cs = getColorByD(startVal, 100), ce = getColorByD(endVal, 100);
+                return {
+                    r: Math.round(lerpNum(cs.r, ce.r, k)),
+                    g: Math.round(lerpNum(cs.g, ce.g, k)),
+                    b: Math.round(lerpNum(cs.b, ce.b, k))
+                };
+            }
+
+            var stimColor = baseColor(stimStart, stimEnd, t);
+            var bgColor = baseColor(bgStart, bgEnd, t);
+
+            // Яркость кадра — АБСОЛЮТНАЯ (0…100 % цвета шкалы), без скрытых множителей:
+            // единственный источник яркости — «Яркость %» старт/конец в меню ЖС.
+            var stimBright = clampBright(lerpNum(num(st.startBright, 100), num(st.endBright, num(st.startBright, 100)), t));
+            var bgBright = clampBright(lerpNum(num(bgs.startBright, 100), num(bgs.endBright, num(bgs.startBright, 100)), t));
+
+            // Масштаб стимула (%) анимируется вместе с D (100 % = как задано).
+            var stimSize = lerpNum(num(st.startSize, 100), num(st.endSize, num(st.startSize, 100)), t);
+
+            baseNode.stimR = stimColor.r;
+            baseNode.stimG = stimColor.g;
+            baseNode.stimB = stimColor.b;
+            baseNode.bgR = bgColor.r;
+            baseNode.bgG = bgColor.g;
+            baseNode.bgB = bgColor.b;
+            baseNode.stimBrightness = stimBright;
+            baseNode.bgBrightness = bgBright;
+            baseNode.stimSizeScale = Math.max(10, Math.min(300, stimSize));
+
+            var svgData = global.VissortCore.getStimulusSVG(baseNode, eff);
+            callbacks.displayStimulus(svgData.html, {
+                r: Math.round((bgColor.r * bgBright) / 100),
+                g: Math.round((bgColor.g * bgBright) / 100),
+                b: Math.round((bgColor.b * bgBright) / 100)
+            });
+        }
+
+        // Тайминги кадра: «Задержка 1» — пауза перед началом перехода (кадр всё это
+        // время показан в стартовом виде), «Показ» — длительность перехода.
+        // responseTime/delay2 хранятся в кадре для логики серии.
+        var lc = frame.lifecycle || {};
+        var duration = (lc.duration ? lc.duration : 10) * 1000;
+        var delayMs = (lc.delay1 > 0 ? lc.delay1 : 0) * 1000;
+        var startTime = performance.now() + delayMs;
+
+        function animate() {
             if (!state.playerRunning || state.isPaused) return;
-            var elapsed = performance.now() - startTime;
+            // Пока не истекла «Задержка 1», elapsed = 0 → t = 0 (стартовый вид)
+            var elapsed = Math.max(0, performance.now() - startTime);
             var t = Math.min(1, elapsed / duration);
 
-            var d = startD + (endD - startD) * t;
-            var sc;
-            if (colorTable) {
-                var pos = Math.max(0, Math.min(20, d * 10));
-                var i0 = Math.floor(pos);
-                var i1 = Math.min(20, i0 + 1);
-                var frac = pos - i0;
-                var c0 = colorTable[i0] || { r: 255, g: 0, b: 0 };
-                var c1 = colorTable[i1] || c0;
-                sc = {
-                    r: Math.round(c0.r + (c1.r - c0.r) * frac),
-                    g: Math.round(c0.g + (c1.g - c0.g) * frac),
-                    b: Math.round(c0.b + (c1.b - c0.b) * frac)
-                };
-            } else {
-                sc = {
-                    r: Math.round(255 * (1 - d / 2)),
-                    g: Math.round(255 * (d / 2)),
-                    b: 0
-                };
-            }
-
-            var tempNode = JSON.parse(JSON.stringify(node));
-            tempNode.circleInnerColor1 = sc;
-            tempNode.circleOuterColor1 = sc;
-            tempNode.circleInnerColor2 = sc;
-            tempNode.circleOuterColor2 = sc;
-            tempNode.circleInnerMidEnabled = false;
-            tempNode.circleOuterMidEnabled = false;
-            tempNode.circleInnerEnabled = true;
-            tempNode.circleOuterEnabled = true;
-            tempNode.circleInnerRadiusPct = 40;
-
-            var svgData = getCircleStimulusSVG(tempNode, eff);
-            callbacks.displayStimulus(svgData.html, { r: 0, g: 0, b: 0 });
+            renderFrame(frame, t);
 
             if (t < 1) {
-                requestAnimationFrame(animateColor);
+                requestAnimationFrame(animate);
             } else {
-                if (currentRepeat < repeats - 1) {
-                    currentRepeat++;
-                    startTime = performance.now();
-                    requestAnimationFrame(animateColor);
-                    return;
-                }
-                setTimeout(function () {
-                    if (state.playerRunning && !state.isPaused) {
-                        callbacks.hideStimulus();
-                        if (callbacks.onFrameEnd) callbacks.onFrameEnd(node);
-                    }
-                }, 0);
+                // Кадр завершен, сообщаем плееру
+                if (callbacks.onFrameEnd) callbacks.onFrameEnd(node);
             }
         }
 
-        function startWhenVoiceDone() {
-            var started = false;
-            function go() {
-                if (started) return;
-                started = true;
-                clearInterval(iv);
-                clearTimeout(guard);
-                if (state.playerRunning && !state.isPaused) {
-                    animateColor();
-                }
-            }
-            if (!Voice || !Voice._speaking) {
-                go();
-                return;
-            }
-            var iv = setInterval(function () {
-                if (!Voice || !Voice._speaking) go();
-            }, 100);
-            var guard = setTimeout(go, 3000);
-        }
-        startWhenVoiceDone();
+        // Запускаем анимацию
+        animate();
     }
-
     // ==================== EXPORT ====================
     global.VissortCore = {
         // constants
@@ -630,6 +765,16 @@
         lerpColor: lerpColor,
         playDynamicStimulus: playDynamicStimulus,
         colorTable: colorTable,
+        // физиологическая шкала D ↔ λ ↔ RGB (единый источник цвета для ЖС/генератора/чтения)
+        PHYSIO: PHYSIO,
+        PHYSIO_SCALE: PHYSIO_SCALE,
+        getColorByD: getColorByD,
+        // вне-шкальные цвета: белый и чёрный (строковые токены вместо D)
+        COLOR_TOKENS: COLOR_TOKENS,
+        isColorToken: isColorToken,
+        defocusToWavelength: defocusToWavelength,
+        wavelengthToRgb: wavelengthToRgb,
+        colorNameByWavelength: colorNameByWavelength,
         rgbToOklch: rgbToOklch,
         oklchToRgb: oklchToRgb,
         // phases

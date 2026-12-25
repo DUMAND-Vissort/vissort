@@ -106,16 +106,37 @@ test.describe('Clinic — clinic.html', () => {
         await expect(page.locator('#users-modal')).toBeVisible();
     });
 
-    test('Space = пауза в превью', async ({ page }) => {
+    test('▶ запускает плеер редактора: пауза и стоп на оверлее', async ({ page }) => {
+        // С 23.12.2026 клиника играет тем же AppPlayer (хост над player-engine.js),
+        // что и админка: превью-плеер удалён, поэтому Space больше не пауза —
+        // пауза и стоп у кнопок оверлея (#btn-pause-player / #btn-stop-player).
         page.on('dialog', async (d) => { await d.accept(); });
         await page.click('#btn-generate-protocol');
-        await page.click('#btn-player');
-        await page.waitForTimeout(1500);
-        await page.keyboard.press('Space');
-        await page.waitForTimeout(300);
-        const paused = await page.evaluate(() => {
-            return window.AppPlayerPreview && window.AppPlayerPreview.isPaused ? window.AppPlayerPreview.isPaused() : null;
+        // узел протокола — стартовый (иначе ▶ ничего не запустит: AppPlayer ищет isStart)
+        await page.evaluate(() => {
+            window.AppState.nodes[0].isStart = true;
         });
-        expect(paused === null || paused === true || paused === false).toBeTruthy();
+
+        await page.click('#btn-player');
+        await page.waitForSelector('#stim svg path', { timeout: 15000 });
+        expect(await page.evaluate(() => window.AppPlayer.isRunning())).toBe(true);
+
+        await page.click('#btn-pause-player');
+        await page.waitForFunction(() => window.AppPlayer.isPaused(), null, { timeout: 5000 });
+        expect(await page.evaluate(() => window.AppPlayer.getState().phase)).toBe('paused');
+        expect(await page.evaluate(() => document.getElementById('stim').innerHTML || '')).toBe('');
+
+        await page.click('#btn-pause-player'); // «▶ Продолжить»
+        await page.waitForSelector('#stim svg path', { timeout: 15000 });
+        expect(await page.evaluate(() => window.AppPlayer.getState().phase)).toBe('show');
+
+        await page.click('#btn-stop-player');
+        await page.waitForTimeout(200);
+        const after = await page.evaluate(() => ({
+            overlay: document.getElementById('stim-display').style.display,
+            running: window.AppPlayer.isRunning()
+        }));
+        expect(after.overlay).toBe('none');
+        expect(after.running).toBe(false);
     });
 });

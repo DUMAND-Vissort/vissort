@@ -1,0 +1,439 @@
+import { test, expect } from '@playwright/test';
+
+// Проигрывание СЦЕНАРИЯ из инспектора (admin.html, кнопка ▶ #btn-player).
+//
+// Важно: ▶ в админке запускает AppPlayer (app-player.js) — см. app.js:860
+// (`startPlayer()` → `window.AppPlayer.startPlayer()`). Превью-плеер
+// (app-player-preview.js с очередью playQueue и «Проигрывание узлов завершено.»)
+// удалён 23.12.2026 как мёртвый код: с v11 ▶ идёт через AppPlayer.
+// С 23.12.2026 AppPlayer — тонкий хост над player-engine.js: клиническая логика
+// (показ, серия, исход, ветвление, остановка) в движке, в app-player.js остались
+// оверлей, стрелки, клавиатура, мерцание/дефокус, «Выйти в редактор» и кнопки
+// оверлея ⏸/⏹ (#btn-pause-player / #btn-stop-player — они поверх оверлея,
+// кнопки шапки из ▶ недоступны).
+// Поведение этого пути, которое здесь и проверяется:
+//   • старт — первый узел с isStart && isActive, дальше по связям (без outcome);
+//   • статический узел: показ `node.duration` СЕКУНД, ожидание ответа
+//     (стрелки #my-response-arrows или клавиатура) либо таймаут → следующий узел;
+//   • ЖС-узел: кадр через player-engine.js + vissort-stimulus.js (`seriesSize`
+//     повторов), цвета — по шкале D (PHYSIO_SCALE / colorTable), фон — шаг bg.startD;
+//   • конец графа: «Граф завершён» (консоль), оверлей #stim-display остаётся открытым,
+//     выход из плеера — кнопка «✕ Выйти в редактор» (#btn-exit-player);
+//   • «Выйти в редактор» останавливает сценарий (engine.stop()): раньше (v10) кадр
+//     и таймеры доигрывали в скрытый оверлей, а `onFrameEnd` шёл дальше по графу —
+//     это закрыто переходом на движок;
+//   • ⏸ ставит движок на паузу (стимул скрыт, таймер шага стоит), повторное нажатие
+//     возвращает тот же кадр (движок сам перерисовывает его на resume()), ⏹ — стоп.
+
+async function mockAdminLogin(page) {
+    const fakeUser = {
+        id: '00000000-0000-0000-0000-000000000001',
+        aud: 'authenticated',
+        role: 'authenticated',
+        email: 'dumand@gmail.com',
+        email_confirmed_at: '2026-01-01T00:00:00Z',
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+        app_metadata: { provider: 'email', providers: ['email'] },
+        user_metadata: { full_name: 'Test Admin' }
+    };
+    const fakeSession = {
+        access_token: 'mock-access-token',
+        token_type: 'bearer',
+        expires_in: 3600,
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        refresh_token: 'mock-refresh-token',
+        user: fakeUser
+    };
+
+    await page.route('**/auth/v1/**', async (route) => {
+        const url = route.request().url();
+        if (url.includes('/user')) {
+            return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fakeUser) });
+        }
+        if (url.includes('/token') || url.includes('/session')) {
+            return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fakeSession) });
+        }
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) });
+    });
+
+    await page.addInitScript(
+        ([session]) => {
+            const projectRef = 'hzvypwdpdhsjzaclxmbm';
+            localStorage.setItem('sb-' + projectRef + '-auth-token', JSON.stringify(session));
+            const fp = 'test-fp';
+            sessionStorage.setItem('vissort_fp', fp);
+            localStorage.setItem(
+                'vissort_device_calib',
+                JSON.stringify({ [fp]: { ppi: 96, focalLengthPx: 700 } })
+            );
+        },
+        [fakeSession]
+    );
+}
+
+async function openAdmin(page) {
+    await mockAdminLogin(page);
+    await page.goto('/admin.html');
+    await page.waitForSelector('#main-layout', { state: 'visible', timeout: 20000 });
+}
+
+// Записывает значения в поля инспектора (как пользователь: input + change)
+async function setFields(page, values) {
+    await page.evaluate((vals) => {
+        Object.keys(vals).forEach((id) => {
+            const el = document.getElementById(id);
+            if (!el) throw new Error('нет поля ' + id);
+            el.value = String(vals[id]);
+            el.dispatchEvent(new window.Event('input', { bubbles: true }));
+            el.dispatchEvent(new window.Event('change', { bubbles: true }));
+        });
+    }, values);
+}
+
+// Добавляет узел «Стимул» кнопкой редактора и ждёт, пока откроется его инспектор
+async function addStimNode(page) {
+    const before = await page.evaluate(() => window.AppState.nodes.length);
+    await page.click('#btn-add-stim');
+    await page.waitForSelector('#inp-contrast', { state: 'visible', timeout: 10000 });
+    await page.waitForFunction((n) => window.AppState.nodes.length === n, before + 1);
+}
+
+// Кадр ЖС: 1 с, цвет D 0 → 2 на фоне шага 1.0 D, яркость 100 %
+const LIVE_FRAME_1S = {
+    'dyn-delay1': 0,
+    'dyn-duration': 1,
+    'dyn-response': 0,
+    'dyn-delay2': 0,
+    'dyn-stim-start': 0,
+    'dyn-stim-end': 2,
+    'dyn-stim-bright-start': 100,
+    'dyn-stim-bright-end': 100,
+    'dyn-bg-start': 1,
+    'dyn-bg-end': 1,
+    'dyn-bg-bright-start': 100,
+    'dyn-bg-bright-end': 100
+};
+
+// Сценарий из двух узлов: A — статический стимул (белая Е на фоне узла), B — «Живой
+// стимул». A — старт, между ними обычная связь (как её пишет редактор).
+async function buildScenario(page, { staticDurationSec = 0.4 } = {}) {
+    await addStimNode(page); // узел A: по умолчанию белая Е (255,255,255) на фоне (11,11,13)
+    await addStimNode(page); // узел B: его инспектор открыт сейчас
+    await page.check('#dyn-enabled');
+    await setFields(page, LIVE_FRAME_1S);
+    await page.click('#inp-apply');
+    await page.waitForTimeout(300);
+
+    return page.evaluate(
+        ({ staticDurationSec }) => {
+            const st = window.AppState;
+            const [a, b] = st.nodes;
+            // У AppPlayer `duration` — в СЕКУНДАХ (`(node.duration || 5) * 1000`),
+            // у preview-плеера было в миллисекундах.
+            Object.assign(a, { duration: staticDurationSec, seriesSize: 1, isStart: true, isActive: true });
+            Object.assign(b, { duration: 0.4, seriesSize: 1, isStart: false, isActive: true });
+            st.connections.push({ id: 'test-conn-1-2', fromId: a.id, toId: b.id, isLoop: false });
+            return {
+                ids: [a.id, b.id],
+                aBg: { r: a.bgR, g: a.bgG, b: a.bgB },
+                bLive: b.params?.stimulusDynamic?.active === true,
+                bFrames: (b.params?.stimulusDynamic?.frames || []).length,
+                bDuration: b.params?.stimulusDynamic?.frames?.[0]?.lifecycle?.duration
+            };
+        },
+        { staticDurationSec }
+    );
+}
+
+// Слежение за экраном плеера: #stim — SVG стимула, #stim-display — фон оверлея
+const startSampling = (page) =>
+    page.evaluate(() => {
+        window.__samples = [];
+        window.__sampler = setInterval(() => {
+            const sd = document.getElementById('stim-display');
+            const p = document.querySelector('#stim svg path');
+            window.__samples.push({
+                fill: p ? (p.getAttribute('fill') || '').replace(/\s/g, '') : '',
+                bg: (sd?.style.backgroundColor || '').replace(/\s/g, '')
+            });
+        }, 40);
+    });
+
+const readSamples = (page) =>
+    page.evaluate(() => {
+        clearInterval(window.__sampler);
+        return window.__samples;
+    });
+
+const waitStaticFrame = (page) =>
+    page.waitForFunction(
+        () => {
+            const p = document.querySelector('#stim svg path');
+            return !!p && (p.getAttribute('fill') || '').replace(/\s/g, '') === 'rgb(255,255,255)';
+        },
+        null,
+        { timeout: 15000 }
+    );
+
+// ЖС-кадр: цвет уже не белый (статический узел так не рисует)
+const waitLiveFrame = (page) =>
+    page.waitForFunction(
+        () => {
+            const p = document.querySelector('#stim svg path');
+            const fill = p ? (p.getAttribute('fill') || '').replace(/\s/g, '') : '';
+            return !!p && fill !== '' && fill !== 'rgb(255,255,255)';
+        },
+        null,
+        { timeout: 15000 }
+    );
+
+const waitStimulusGone = (page) =>
+    page.waitForFunction(() => !document.querySelector('#stim svg'), null, { timeout: 15000 });
+
+const rgbStr = (c) => `rgb(${c.r},${c.g},${c.b})`;
+
+test.describe('Сценарий в инспекторе: проигрывание ▶ (admin.html)', () => {
+    test('статика → таймаут → ЖС → конец графа', async ({ page }) => {
+        await openAdmin(page);
+        const table = await page.evaluate(() => window.VissortCore.colorTable);
+
+        const scenario = await buildScenario(page);
+        expect(scenario.bLive).toBe(true);
+        expect(scenario.bFrames).toBe(1);
+        expect(scenario.bDuration).toBe(1);
+
+        // исключения ловим только на самом проигрывании: при загрузке страницы
+        // есть посторонний SyntaxError от чужого скрипта, к плееру он не относится
+        const pageErrors = [];
+        page.on('pageerror', (e) => pageErrors.push(String(e)));
+
+        await startSampling(page);
+        await page.click('#btn-player');
+
+        // узел A (статический), затем узел B (ЖС по связи), затем конец графа
+        await waitStaticFrame(page);
+        await waitLiveFrame(page);
+        await waitStimulusGone(page);
+        await page.waitForTimeout(200); // добираем «хвост» выборки после скрытия
+        const samples = await readSamples(page);
+
+        // 1. Узел A: белая Е на фоне самого узла (11,11,13)
+        const staticIdx = samples.findIndex((s) => s.fill === 'rgb(255,255,255)');
+        expect(staticIdx, 'статический узел A показан').toBeGreaterThanOrEqual(0);
+        expect(samples[staticIdx].bg).toBe(rgbStr(scenario.aBg));
+
+        // 2. Узел B: цвета идут по шкале D (0 → 2), фон — шаг 1.0 D шкалы
+        const live = samples.slice(staticIdx + 1).filter((s) => s.fill && s.fill !== 'rgb(255,255,255)');
+        expect(live.length, 'ЖС-узел B показан после A').toBeGreaterThan(0);
+        expect(live.every((s) => s.bg === rgbStr(table[10]))).toBe(true);
+        const colors = new Set(live.map((s) => s.fill));
+        expect(colors.size, 'цвет стимула плавно идёт по шкале D').toBeGreaterThanOrEqual(3);
+        expect(live[0].fill).not.toBe(rgbStr(table[20])); // старт — не конечный цвет кадра
+
+        // 3. После конца графа экран больше не перерисовывается
+        const tail = samples.slice(-3);
+        expect(tail.every((s) => s.fill === '')).toBe(true);
+
+        // 4. Плеер AppPlayer: оверлей и его кнопки на месте
+        const ui = await page.evaluate(() => ({
+            overlay: document.getElementById('stim-display').style.display,
+            arrows: !!document.getElementById('my-response-arrows'),
+            exit: !!document.getElementById('btn-exit-player')
+        }));
+        expect(ui.overlay).toBe('flex');
+        expect(ui.arrows).toBe(true);
+        expect(ui.exit).toBe(true);
+
+        expect(pageErrors).toEqual([]);
+    });
+
+    test('ответ стрелкой на статическом узле переводит сценарий к ЖС', async ({ page }) => {
+        await openAdmin(page);
+        // Таймаут узла A — 8 с: если ответ не сработал, ЖС придёт только через 8 с
+        await buildScenario(page, { staticDurationSec: 8 });
+
+        await page.click('#btn-player');
+        await waitStaticFrame(page);
+
+        const t0 = Date.now();
+        await page.locator('#my-response-arrows button').first().click();
+        await waitLiveFrame(page);
+        const elapsed = Date.now() - t0;
+
+        expect(elapsed, 'переход по ответу, а не по 8-секундному таймауту').toBeLessThan(4000);
+    });
+
+    test('«Выйти в редактор» скрывает оверлей и возвращает редактор', async ({ page }) => {
+        await openAdmin(page);
+        await buildScenario(page, { staticDurationSec: 8 });
+
+        await page.click('#btn-player');
+        await waitStaticFrame(page);
+
+        await page.click('#btn-exit-player');
+        await page.waitForTimeout(300);
+
+        const after = await page.evaluate(() => ({
+            display: document.getElementById('stim-display').style.display,
+            stim: document.getElementById('stim').innerHTML || '',
+            exit: !!document.getElementById('btn-exit-player'),
+            arrowsShown: document.getElementById('my-response-arrows')?.style.display,
+            playDisabled: document.getElementById('btn-player').disabled,
+            inspector: !!document.getElementById('inp-apply')
+        }));
+
+        expect(after.display).toBe('none');
+        expect(after.stim).toBe('');
+        expect(after.exit).toBe(false);
+        expect(after.arrowsShown).toBe('none');
+        expect(after.playDisabled).toBe(false);
+        expect(after.inspector, 'инспектор редактора снова доступен').toBe(true);
+
+        // И через секунду плеер сам не «воскресает»
+        await page.waitForTimeout(1000);
+        expect(await page.evaluate(() => document.getElementById('stim').innerHTML)).toBe('');
+    });
+
+    test('«Выйти в редактор» посреди ЖС останавливает кадр (v10 доигрывал его в скрытом оверлее)', async ({ page }) => {
+        await openAdmin(page);
+        // Один узел — ЖС с переходом на 12 с. Если кадр не остановлен, он продолжит
+        // перерисовывать #stim уже после выхода (так вёл себя AppPlayer v10: rAF-цикл
+        // и таймеры жили дальше, а граф шёл дальше в оверлей display:none).
+        await addStimNode(page);
+        await page.check('#dyn-enabled');
+        await setFields(page, {
+            ...LIVE_FRAME_1S,
+            'dyn-duration': 12,
+            'dyn-response': 0,
+            'dyn-delay1': 0,
+            'dyn-bg-start': 1,
+            'dyn-bg-end': 1
+        });
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+        await page.evaluate(() => {
+            const st = window.AppState;
+            Object.assign(st.nodes[0], { duration: 0.4, seriesSize: 1, isStart: true, isActive: true });
+        });
+
+        await page.click('#btn-player');
+        await waitLiveFrame(page);
+
+        await page.click('#btn-exit-player');
+        await page.waitForTimeout(100);
+        expect(await page.evaluate(() => document.getElementById('stim').innerHTML || '')).toBe('');
+
+        // Через полсекунды кадр не «воскрес» в скрытом оверлее
+        await page.waitForTimeout(500);
+        const after = await page.evaluate(() => ({
+            html: document.getElementById('stim').innerHTML || '',
+            path: !!document.querySelector('#stim svg path'),
+            display: document.getElementById('stim-display').style.display,
+            arrowsShown: document.getElementById('my-response-arrows')?.style.display
+        }));
+        expect(after.path).toBe(false);
+        expect(after.html).toBe('');
+        expect(after.display).toBe('none');
+        expect(after.arrowsShown).toBe('none');
+
+        // И через секунду тоже — на v10 кадр всё ещё шёл бы (12 с), а он уже 1.9 с
+        await page.waitForTimeout(1000);
+        expect(await page.evaluate(() => document.getElementById('stim').innerHTML || '')).toBe('');
+    });
+
+    test('⏸ ставит на паузу и возвращает тот же кадр, ⏹ закрывает плеер', async ({ page }) => {
+        await openAdmin(page);
+        await buildScenario(page, { staticDurationSec: 8 });
+
+        await page.click('#btn-player');
+        await waitStaticFrame(page);
+
+        // Кнопки управления — на оверлее: #stim-display занимает весь экран и
+        // перекрывает шапку, поэтому ⏸/⏹ из шапки из ▶ недоступны.
+        const controls = await page.evaluate(() => ({
+            pause: !!document.getElementById('btn-pause-player'),
+            stop: !!document.getElementById('btn-stop-player'),
+            running: window.AppState.playerRunning,
+            isPaused: window.AppState.isPaused
+        }));
+        expect(controls).toEqual({ pause: true, stop: true, running: true, isPaused: false });
+
+        await page.click('#btn-pause-player');
+        await page.waitForFunction(() => window.AppPlayer.isPaused(), null, { timeout: 5000 });
+        const paused = await page.evaluate(() => ({
+            phase: window.AppPlayer.getState().phase,
+            stim: document.getElementById('stim').innerHTML || '',
+            isPaused: window.AppState.isPaused
+        }));
+        expect(paused.phase).toBe('paused');
+        expect(paused.stim, 'на паузе стимул скрыт').toBe('');
+        expect(paused.isPaused).toBe(true);
+
+        // Пауза держит таймер шага: время идёт, а шаг не завершается и не рисуется
+        await page.waitForTimeout(1200);
+        expect(await page.evaluate(() => document.getElementById('stim').innerHTML || '')).toBe('');
+
+        await page.click('#btn-pause-player'); // «▶ Продолжить»
+        await waitStaticFrame(page); // движок сам вернул тот же вид стимула
+        expect(await page.evaluate(() => window.AppPlayer.getState().phase)).toBe('show');
+        expect(await page.evaluate(() => document.getElementById('btn-pause-player').textContent)).toContain('Пауза');
+
+        await page.click('#btn-stop-player');
+        await page.waitForTimeout(200);
+        const after = await page.evaluate(() => ({
+            overlay: document.getElementById('stim-display').style.display,
+            stim: document.getElementById('stim').innerHTML || '',
+            controls: !!document.getElementById('my-player-controls'),
+            playDisabled: document.getElementById('btn-player').disabled,
+            running: window.AppState.playerRunning,
+            isPaused: window.AppState.isPaused
+        }));
+        expect(after.overlay).toBe('none');
+        expect(after.stim).toBe('');
+        expect(after.controls).toBe(false);
+        expect(after.playDisabled).toBe(false);
+        expect(after.running).toBe(false);
+        expect(after.isPaused).toBe(false);
+    });
+
+    // Пауза по морганию: app-blink-camera.js зовёт pauseTraining() при закрытых
+    // глазах дольше BLINK_AUTOPAUSE_MS. Камеры в тесте нет, поэтому зовём ту же
+    // глобальную обёртку app.js напрямую — проверяем проводку на движок и модалку.
+    test('пауза по морганию: модалка #pause-modal, «Продолжить» и «Выход»', async ({ page }) => {
+        await openAdmin(page);
+        await buildScenario(page, { staticDurationSec: 8 });
+
+        await page.click('#btn-player');
+        await waitStaticFrame(page);
+
+        await page.evaluate(() => window.pauseTraining());
+        await page.waitForFunction(() => window.AppPlayer.isPaused(), null, { timeout: 5000 });
+        const modal = await page.evaluate(() => ({
+            phase: window.AppPlayer.getState().phase,
+            modal: document.getElementById('pause-modal').style.display,
+            stim: document.getElementById('stim').innerHTML || ''
+        }));
+        expect(modal.phase).toBe('paused');
+        expect(modal.modal).toBe('flex');
+        expect(modal.stim).toBe('');
+
+        await page.click('#pause-continue');
+        await waitStaticFrame(page); // тот же кадр вернулся
+        expect(await page.evaluate(() => document.getElementById('pause-modal').style.display)).toBe('none');
+        expect(await page.evaluate(() => window.AppPlayer.getState().phase)).toBe('show');
+
+        await page.evaluate(() => window.pauseTraining());
+        await page.waitForFunction(() => window.AppPlayer.isPaused(), null, { timeout: 5000 });
+        await page.click('#pause-exit');
+        await page.waitForTimeout(200);
+        const exited = await page.evaluate(() => ({
+            modal: document.getElementById('pause-modal').style.display,
+            overlay: document.getElementById('stim-display').style.display,
+            running: window.AppPlayer.isRunning()
+        }));
+        expect(exited.modal).toBe('none');
+        expect(exited.overlay).toBe('none');
+        expect(exited.running).toBe(false);
+    });
+});

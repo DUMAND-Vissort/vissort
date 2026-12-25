@@ -1,0 +1,409 @@
+// Тесты универсального движка воспроизведения (player-engine.js).
+// Хост подменяется детерминированным: виртуальные часы, фиксированный random,
+// запись рендеров/событий/результатов. Ни DOM, ни настоящих таймеров.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createSandbox } from './helpers/sandbox.mjs';
+
+const sb = createSandbox({ now: 0 }).loadCore().loadStimulus().loadEngine();
+const Core = sb.sandbox.VissortCore;
+const S = sb.sandbox.VissortStimulus;
+const PE = sb.sandbox.PlayerEngine;
+
+const DIR = Core.DIR;
+
+function makeHost(opts = {}) {
+    const renders = [];
+    const events = [];
+    const saved = [];
+    const voices = [];
+    let hidden = 0;
+    let turn = 0;
+    const seq = opts.random || [0, 0.3, 0.6, 0.9];
+    const host = {
+        now: () => sb.clock.now,
+        schedule: (fn, ms) => sb.schedule(fn, ms),
+        cancel: (id) => sb.cancel(id),
+        raf: (fn) => sb.raf(fn),
+        cancelRaf: (id) => sb.cancelRaf(id),
+        random: () => seq[turn++ % seq.length],
+        metrics: () => ({ acuity: 1, distanceM: 1, ppi: 96 }),
+        render: (v) => renders.push(v),
+        hide: () => {
+            hidden++;
+        },
+        voice: (k) => voices.push(k),
+        save: (r) => saved.push(r),
+        onEvent: (type, payload) => events.push(Object.assign({ type }, payload))
+    };
+    return {
+        host,
+        renders,
+        events,
+        saved,
+        voices,
+        get hidden() {
+            return hidden;
+        },
+        eventTypes: () => events.map((e) => e.type)
+    };
+}
+
+function staticProgram(over = {}) {
+    return Object.assign(
+        {
+            id: 'flat',
+            params: {},
+            isActive: true,
+            seriesSize: 2,
+            duration: 5,
+            response: 0,
+            stimType: 'LETTER_E',
+            stimR: 255,
+            stimG: 255,
+            stimB: 255,
+            bgR: 0,
+            bgG: 0,
+            bgB: 0
+        },
+        over
+    );
+}
+
+function frameSpec(over = {}) {
+    return Object.assign(
+        {
+            lifecycle: { delay1: 0.5, duration: 1, responseTime: 0, delay2: 0 },
+            stim: { startD: 0, endD: 2, startBright: 100, endBright: 100, startSize: 100, endSize: 100 },
+            bg: { startD: 'black', endD: 'black', startBright: 100, endBright: 100 }
+        },
+        over
+    );
+}
+
+// Ожидаемый рендер шага: тот же расчёт, что внутри движка.
+function expected(rawNode, frame, t, dir) {
+    const view = S.resolveView(rawNode, frame, t, dir);
+    const svg = Core.getStimulusSVG(view, Core.acuityToSizePx(1, 1, 96));
+    const r = S.resolveFrame(frame, t);
+    return { html: svg.html, bg: { r: r.fill.r, g: r.fill.g, b: r.fill.b } };
+}
+function pick(v) {
+    return sb.plain({ html: v.html, bg: v.bg });
+}
+
+// ==================== СТАТИКА ====================
+test('статика: верный ответ → correct, время реакции, серия доигрывается', () => {
+    const h = makeHost();
+    const e = PE.create({ host: h.host, program: staticProgram({ seriesSize: 2 }) });
+    e.start();
+    assert.equal(e.getState().phase, 'show');
+    assert.equal(h.renders.length, 1);
+    assert.deepEqual(h.voices, ['look']);
+
+    const dir = e.getState().direction;
+    sb.advance(300);
+    assert.equal(e.answer(dir), true);
+    assert.equal(h.saved.length, 1);
+    assert.deepEqual(sb.plain(h.saved[0]), {
+        nodeId: 'flat',
+        seriesStep: 0,
+        direction: dir,
+        answer: dir,
+        outcome: 'correct',
+        isCorrect: true,
+        reactionTimeMs: 300
+    });
+
+    // второй шаг уже на экране, направление не повторяется подряд
+    assert.equal(h.renders.length, 2);
+    const dir2 = e.getState().direction;
+    assert.notEqual(dir2, dir);
+
+    sb.advance(200);
+    e.answer(dir2);
+    assert.equal(h.saved.length, 2);
+    assert.ok(h.eventTypes().includes('series-finished'));
+    assert.ok(h.eventTypes().includes('session-finished'));
+    assert.equal(e.getState().phase, 'done');
+    assert.ok(h.hidden >= 2, 'стимул скрывается после каждого шага');
+});
+
+test('статика: нет ответа → timeout по «Показ + Ожидание ответа»', () => {
+    const h = makeHost();
+    const e = PE.create({ host: h.host, program: staticProgram({ seriesSize: 1, duration: 5, response: 1 }) });
+    e.start();
+    sb.advance(5999);
+    assert.equal(h.saved.length, 0);
+    sb.advance(1);
+    assert.equal(h.saved.length, 1);
+    assert.equal(h.saved[0].outcome, 'timeout');
+    assert.equal(h.saved[0].reactionTimeMs, null);
+    assert.equal(h.events.at(-1).type, 'session-finished');
+});
+
+test('статика: неверный ответ → wrong', () => {
+    const h = makeHost();
+    const e = PE.create({ host: h.host, program: staticProgram({ seriesSize: 1 }) });
+    e.start();
+    const wrong = Object.values(DIR).find((d) => d !== e.getState().direction);
+    sb.advance(120);
+    e.answer(wrong);
+    assert.equal(h.saved[0].outcome, 'wrong');
+    assert.equal(h.saved[0].isCorrect, false);
+    assert.equal(h.saved[0].answer, wrong);
+    assert.equal(h.saved[0].reactionTimeMs, 120);
+});
+
+test('узел без ответа: направление фиксировано, ответы игнорируются', () => {
+    const h = makeHost();
+    const e = PE.create({ host: h.host, program: staticProgram({ isActive: false, seriesSize: 1, duration: 1 }) });
+    e.start();
+    assert.equal(e.getState().direction, DIR.up);
+    assert.equal(e.answer(DIR.up), false);
+    sb.advance(1000);
+    assert.equal(h.saved.length, 1);
+    assert.equal(h.saved[0].outcome, 'timeout');
+});
+
+// ==================== ЖИВОЙ СТИМУЛ ====================
+test('ЖС: «Задержка 1» → переход t 0→1 → второй кадр серии → конец серии', () => {
+    const f1 = frameSpec();
+    const f2 = frameSpec({ lifecycle: { delay1: 0, duration: 1, responseTime: 0, delay2: 0 } });
+    const node = staticProgram({
+        seriesSize: 2,
+        params: { stimulusDynamic: { active: true, frames: [f1, f2] } }
+    });
+    const h = makeHost();
+    const e = PE.create({ host: h.host, program: node });
+    e.start();
+    const dir = e.getState().direction;
+
+    // кадр 1, «Задержка 1»: на экране стартовый вид (t = 0)
+    assert.equal(e.getState().phase, 'delay');
+    assert.deepEqual(pick(h.renders[0]), expected(node, f1, 0, dir));
+
+    sb.advance(500);
+    assert.equal(e.getState().phase, 'anim');
+    assert.deepEqual(pick(h.renders.at(-1)), expected(node, f1, 0, dir));
+
+    sb.advance(250);
+    assert.deepEqual(pick(h.renders.at(-1)), expected(node, f1, 0.25, dir));
+
+    sb.advance(750); // t = 1 → кадр 1 завершён, пошёл кадр 2
+    assert.ok(
+        h.renders.some((r) => r.html === expected(node, f1, 1, dir).html),
+        'финальный кадр t=1 отрисован'
+    );
+    assert.equal(h.saved.length, 1);
+    assert.equal(h.saved[0].outcome, 'timeout');
+    assert.equal(h.saved[0].seriesStep, 0);
+    assert.equal(e.getState().seriesStep, 1);
+
+    sb.advance(1000); // кадр 2 завершён → серия окончена
+    assert.equal(h.saved.length, 2);
+    assert.equal(h.saved[1].seriesStep, 1);
+    assert.equal(h.events.filter((x) => x.type === 'frame-end').length, 2);
+    assert.equal(h.events.at(-1).type, 'session-finished');
+});
+
+test('ЖС: ответ принимается во время анимации', () => {
+    const f = frameSpec({ lifecycle: { delay1: 0, duration: 1, responseTime: 0, delay2: 0 } });
+    const node = staticProgram({ seriesSize: 1, params: { stimulusDynamic: { active: true, frames: [f] } } });
+    const h = makeHost();
+    const e = PE.create({ host: h.host, program: node });
+    e.start();
+    const dir = e.getState().direction;
+    sb.advance(400);
+    assert.equal(e.answer(dir), true);
+    assert.equal(h.saved[0].outcome, 'correct');
+    assert.equal(h.saved[0].reactionTimeMs, 400);
+    assert.equal(e.getState().phase, 'done');
+});
+
+// ==================== ПАУЗА / ПРОДОЛЖЕНИЕ ====================
+test('пауза: таймер шага стоит, ответы не принимаются', () => {
+    const h = makeHost();
+    const e = PE.create({ host: h.host, program: staticProgram({ seriesSize: 1, duration: 5 }) });
+    e.start();
+    sb.advance(1000);
+    assert.equal(e.pause(), true);
+    assert.equal(e.getState().phase, 'paused');
+
+    sb.advance(10000);
+    assert.equal(h.saved.length, 0, 'на паузе шаг не завершается');
+    assert.equal(e.answer(DIR.up), false, 'на паузе ответ не принимается');
+
+    assert.equal(e.resume(), true);
+    sb.advance(3999);
+    assert.equal(h.saved.length, 0);
+    sb.advance(1);
+    assert.equal(h.saved.length, 1);
+    assert.equal(h.saved[0].outcome, 'timeout');
+});
+
+test('пауза: кадр ЖС продолжается с того же t', () => {
+    const f = frameSpec({ lifecycle: { delay1: 0, duration: 1, responseTime: 0, delay2: 0 } });
+    const node = staticProgram({ seriesSize: 1, params: { stimulusDynamic: { active: true, frames: [f] } } });
+    const h = makeHost();
+    const e = PE.create({ host: h.host, program: node });
+    e.start();
+    const dir = e.getState().direction;
+
+    sb.advance(400); // t = 0.4
+    assert.deepEqual(pick(h.renders.at(-1)), expected(node, f, 0.4, dir));
+
+    e.pause();
+    sb.advance(5000); // на паузе кадр стоит
+    assert.deepEqual(pick(h.renders.at(-1)), expected(node, f, 0.4, dir));
+
+    e.resume();
+    assert.deepEqual(pick(h.renders.at(-1)), expected(node, f, 0.4, dir));
+
+    sb.advance(600); // t = 1 → кадр завершён
+    assert.equal(h.saved.length, 1);
+    assert.ok(h.renders.some((r) => r.html === expected(node, f, 1, dir).html));
+});
+
+test('пауза: возврат перерисовывает статичный стимул (хост прячет его на паузе)', () => {
+    const h = makeHost();
+    const e = PE.create({ host: h.host, program: staticProgram({ seriesSize: 1, duration: 5 }) });
+    e.start();
+    assert.equal(h.renders.length, 1);
+
+    sb.advance(500);
+    assert.equal(e.pause(), true);
+    assert.equal(h.renders.length, 1, 'на паузе движок сам не рисует');
+
+    assert.equal(e.resume(), true);
+    assert.equal(h.renders.length, 2, 'resume возвращает стимул на экран');
+    assert.equal(h.renders[1].html, h.renders[0].html);
+    assert.deepEqual(sb.plain(h.renders[1].bg), sb.plain(h.renders[0].bg));
+
+    // и шаг доводится до таймаута уже после возврата
+    sb.advance(4500);
+    assert.equal(h.saved.length, 1);
+    assert.equal(h.saved[0].outcome, 'timeout');
+});
+
+test('пауза: возврат в окно ответа ЖС рисует последний кадр (t = 1)', () => {
+    const f = frameSpec({ lifecycle: { delay1: 0, duration: 1, responseTime: 5, delay2: 0 } });
+    const node = staticProgram({ seriesSize: 1, params: { stimulusDynamic: { active: true, frames: [f] } } });
+    const h = makeHost();
+    const e = PE.create({ host: h.host, program: node });
+    e.start();
+    const dir = e.getState().direction;
+
+    sb.advance(1000); // t = 1 → окно показа ответа
+    assert.equal(e.getState().phase, 'show');
+
+    assert.equal(e.pause(), true);
+    const before = h.renders.length;
+    assert.equal(e.resume(), true);
+    assert.equal(h.renders.length, before + 1, 'resume рисует текущий кадр');
+    assert.deepEqual(pick(h.renders.at(-1)), expected(node, f, 1, dir));
+
+    sb.advance(5000);
+    assert.equal(h.saved.length, 1);
+    assert.equal(h.saved[0].outcome, 'timeout');
+});
+
+test('stop: серия прерывается, таймеры сняты', () => {
+    const h = makeHost();
+    const e = PE.create({ host: h.host, program: staticProgram({ seriesSize: 3, duration: 1 }) });
+    e.start();
+    sb.advance(100);
+    e.stop();
+    assert.equal(e.getState().phase, 'done');
+    sb.advance(10000);
+    assert.equal(h.saved.length, 0, 'после stop результаты не пишутся');
+    assert.ok(h.eventTypes().includes('stopped'));
+    assert.equal(e.answer(DIR.up), false);
+});
+
+// ==================== ГРАФ ====================
+function graphProgram() {
+    const base = { nodeType: 'STIMULUS', isActive: true, seriesSize: 1, duration: 1, stimType: 'LETTER_E' };
+    return {
+        nodes: [
+            Object.assign({ id: 'A', isStart: true, stimR: 255, stimG: 255, stimB: 255, bgR: 0, bgG: 0, bgB: 0 }, base),
+            Object.assign({ id: 'B', stimR: 255, stimG: 0, stimB: 0, bgR: 0, bgG: 0, bgB: 0 }, base),
+            Object.assign({ id: 'C', stimR: 0, stimG: 0, stimB: 255, bgR: 0, bgG: 0, bgB: 0 }, base)
+        ],
+        connections: [
+            { fromId: 'A', outcome: 'correct', toId: 'B' },
+            { fromId: 'A', outcome: 'wrong', toId: 'C' }
+        ]
+    };
+}
+
+test('граф: верный исход серии → ветка correct', () => {
+    const h = makeHost();
+    const e = PE.create({ host: h.host, program: graphProgram() });
+    e.start();
+    assert.equal(e.getState().nodeId, 'A');
+    e.answer(e.getState().direction);
+    assert.equal(e.getState().nodeId, 'B');
+    assert.equal(e.getState().seriesStep, 0);
+
+    e.answer(e.getState().direction);
+    assert.equal(e.getState().phase, 'done');
+    assert.equal(h.events.at(-1).type, 'session-finished');
+    assert.equal(h.events.at(-1).reason, 'end-of-graph');
+});
+
+test('граф: неверный исход серии → ветка wrong, кадры ЖС узла играются', () => {
+    const program = graphProgram();
+    program.nodes[2].params = {
+        stimulusDynamic: { active: true, frames: [frameSpec({ lifecycle: { delay1: 0, duration: 1 } })] }
+    };
+    const h = makeHost();
+    const e = PE.create({ host: h.host, program });
+    e.start();
+    const wrong = Object.values(DIR).find((d) => d !== e.getState().direction);
+    e.answer(wrong);
+    assert.equal(e.getState().nodeId, 'C');
+    assert.equal(e.getState().phase, 'anim');
+    sb.advance(1000);
+    assert.equal(e.getState().phase, 'done');
+});
+
+// ==================== ПРОГРАММА ====================
+test('normalizeProgram: плоский сценарий и граф дают один формат', () => {
+    const flat = PE.normalizeProgram({
+        params: { stimulusDynamic: { active: false, frames: [{ lifecycle: { duration: 1 } }] } },
+        seriesSize: 3,
+        duration: 2,
+        response: 1,
+        isActive: false
+    });
+    assert.equal(flat.kind, 'flat');
+    assert.equal(flat.start, 'flat');
+    const n = flat.nodes.flat;
+    assert.equal(n.seriesSize, 3);
+    assert.equal(n.durationMs, 2000);
+    assert.equal(n.responseMs, 1000);
+    assert.equal(n.requireAnswer, false);
+    assert.equal(n.directionMode, 'fixed');
+    assert.equal(n.frames, null, 'кадры играются только при active === true');
+
+    const g = PE.normalizeProgram({
+        nodes: [
+            {
+                id: 1,
+                nodeType: 'STIMULUS',
+                isStart: true,
+                seriesSize: 6,
+                params: { stimulusDynamic: { active: true, frames: [{ lifecycle: { duration: 1 } }] } }
+            }
+        ],
+        connections: [{ fromId: 1, outcome: 'correct', toId: '2' }]
+    });
+    assert.equal(g.kind, 'graph');
+    assert.equal(g.start, '1');
+    assert.equal(g.nodes['1'].seriesSize, 6);
+    assert.equal(g.nodes['1'].frames.length, 1);
+    assert.equal(g.nodes['1'].requireAnswer, true);
+    assert.equal(g.nodes['1'].directionMode, 'random');
+    assert.deepEqual(sb.plain(g.links), [{ from: '1', outcome: 'correct', to: '2' }]);
+});
