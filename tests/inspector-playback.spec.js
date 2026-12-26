@@ -193,6 +193,33 @@ const waitStimulusGone = (page) =>
 
 const rgbStr = (c) => `rgb(${c.r},${c.g},${c.b})`;
 
+// Отрезки «стимул на экране / скрыт» по выборке startSampling (шаг 40 мс):
+// [{ on, ms, at }] — at — начало отрезка от старта выборки, ms — длительность.
+// Стимул на экране = в #stim есть svg path (fill не пустой).
+function segments(samples, step = 40) {
+    const out = [];
+    samples.forEach((s, i) => {
+        const on = s.fill !== '';
+        const last = out[out.length - 1];
+        if (last && last.on === on) last.ms += step;
+        else out.push({ on, ms: step, at: i * step });
+    });
+    return out;
+}
+
+// Один узел «Стимул» с заданными таймингами кадра — старт сценария.
+async function singleNodeScenario(page, { dynOn, fields }) {
+    await addStimNode(page);
+    if (dynOn) await page.check('#dyn-enabled');
+    await setFields(page, fields);
+    await page.click('#inp-apply');
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+        const st = window.AppState;
+        Object.assign(st.nodes[0], { seriesSize: 3, isStart: true, isActive: true });
+    });
+}
+
 test.describe('Сценарий в инспекторе: проигрывание ▶ (admin.html)', () => {
     test('статика → таймаут → ЖС → конец графа', async ({ page }) => {
         await openAdmin(page);
@@ -435,5 +462,64 @@ test.describe('Сценарий в инспекторе: проигрывани�
         expect(exited.modal).toBe('none');
         expect(exited.overlay).toBe('none');
         expect(exited.running).toBe(false);
+    });
+
+    // Регрессия 26.12.2026: «Тайминги кадра (с)» инспектора — единственный UI
+    // таймингов узла «Стимул», но статический путь (галочка «Динамика» снята)
+    // играл по полям узла node.duration/delay1/delay2 = 1000/1000/1000 мс:
+    // стимул мигал 1 Гц мимо заданных 3/5/3/3 с. Теперь тайминги шага всегда
+    // берутся из кадра ЖС (app-player.js → frameTimingMs).
+    test('тайминги кадра работают без «Динамики»: задержка 1 / показ / ответ / задержка 2', async ({ page }) => {
+        await openAdmin(page);
+        // «Динамика» снята: тайминги — 0.6 / 0.4 / 0.2 / 0.5 с (в мс: 600/1000/500)
+        await singleNodeScenario(page, {
+            dynOn: false,
+            fields: { 'dyn-delay1': 0.6, 'dyn-duration': 0.4, 'dyn-response': 0.2, 'dyn-delay2': 0.5 }
+        });
+
+        await startSampling(page);
+        await page.click('#btn-player');
+        await page.waitForTimeout(2200);
+        const segs = segments(await readSamples(page));
+        const firstOn = segs.find((s) => s.on);
+        const gap = firstOn ? segs[segs.indexOf(firstOn) + 1] : null;
+
+        expect(firstOn, 'стимул показан').toBeTruthy();
+        // клик ▶ + «Задержка 1» 0.6 с (по полям узла было бы 1 с)
+        expect(firstOn.at, '«Задержка 1» из инспектора').toBeGreaterThanOrEqual(450);
+        expect(firstOn.at).toBeLessThanOrEqual(1000);
+        // «Показ» 0.4 + «Ожидание ответа» 0.2 (по полям узла было бы 1 с)
+        expect(firstOn.ms, '«Показ» + «Ожидание ответа»').toBeGreaterThanOrEqual(400);
+        expect(firstOn.ms).toBeLessThanOrEqual(850);
+        // «Задержка 2» 0.5 с (раньше кадр не читался — пауза 1 с)
+        expect(gap.on, 'после шага стимул скрыт').toBe(false);
+        expect(gap.ms, '«Задержка 2» из инспектора').toBeGreaterThanOrEqual(300);
+        expect(gap.ms).toBeLessThanOrEqual(800);
+        // и следующий шаг снова после паузы
+        expect(segs[segs.indexOf(gap) + 1]?.on, 'второй шаг серии').toBe(true);
+    });
+
+    // Тот же корень с другой стороны: при включённой «Динамике» тайминги перехода
+    // брались из кадра, а «Задержка 2 — пауза после кадра» — из узла (1 с).
+    test('«Задержка 2» кадра ЖС — пауза после перехода', async ({ page }) => {
+        await openAdmin(page);
+        await singleNodeScenario(page, {
+            dynOn: true,
+            fields: { ...LIVE_FRAME_1S, 'dyn-delay1': 0, 'dyn-duration': 0.4, 'dyn-response': 0, 'dyn-delay2': 0.6 }
+        });
+
+        await startSampling(page);
+        await page.click('#btn-player');
+        await page.waitForTimeout(1800);
+        const segs = segments(await readSamples(page));
+        const firstOn = segs.find((s) => s.on);
+        const gap = firstOn ? segs[segs.indexOf(firstOn) + 1] : null;
+
+        expect(firstOn, 'кадр ЖС показан').toBeTruthy();
+        expect(firstOn.ms, 'переход 0.4 с').toBeGreaterThanOrEqual(250);
+        expect(firstOn.ms).toBeLessThanOrEqual(650);
+        expect(gap.on, 'после кадра стимул скрыт').toBe(false);
+        expect(gap.ms, '«Задержка 2» 0.6 с, а не 1 с из полей узла').toBeGreaterThanOrEqual(400);
+        expect(gap.ms).toBeLessThanOrEqual(850);
     });
 });

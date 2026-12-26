@@ -272,10 +272,10 @@
             <label>Базовая яркость (%)</label><input type="number" id="inp-base-brightness" value="${base}" min="0" max="100" step="1">
             <div id="inp-contrast-hint" style="font-size:10px;color:#fde047;margin-top:4px;">Стимул ${sb}% · Фон ${bb}%${sb === bb ? ' · изолюминантно' : ''}</div>
             <div id="dyn-anim" style="margin-top:8px;border-top:1px dashed #8b5cf6;padding-top:6px;">
-                <div style="font-size:10px;color:#a78bfa;margin-bottom:4px;">Анимация (работает при включённой «Динамике»; тайминги, шаг и режим можно задать заранее)</div>
+                <div style="font-size:10px;color:#a78bfa;margin-bottom:4px;">Анимация «старт → конец» — при включённой «Динамике». Тайминги работают всегда: без неё «Показ» держит стартовый вид; шаг и режим — только для перехода</div>
                 <div style="font-size:10px;color:#a78bfa;margin:4px 0;">Тайминги кадра (с)</div>
                 <label>Задержка 1 — пауза перед стартом</label><input type="number" id="dyn-delay1" value="${secs(lc.delay1, 0)}" min="0" step="0.1">
-                <label>Показ — длительность перехода</label><input type="number" id="dyn-duration" value="${secs(lc.duration, 5)}" min="0.1" step="0.1">
+                <label>Показ — длительность перехода / показа</label><input type="number" id="dyn-duration" value="${secs(lc.duration, 5)}" min="0.1" step="0.1">
                 <label>Ожидание ответа</label><input type="number" id="dyn-response" value="${secs(lc.responseTime, 0)}" min="0" step="0.1">
                 <label>Задержка 2 — пауза после кадра</label><input type="number" id="dyn-delay2" value="${secs(lc.delay2, 0)}" min="0" step="0.1">
                 <label style="margin-top:6px;display:block;">Шаг (D)</label><select id="dyn-step">${stepSel}</select>

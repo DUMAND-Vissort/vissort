@@ -118,7 +118,8 @@ test.describe('Живой стимул (ЖС) — переключатель в 
             });
         });
         await page.click('#btn-player');
-        // «Задержка 1» узла (1000 мс) — стимул появляется не мгновенно, ждём его.
+        // Тайминги шага — из кадра ЖС (у нового узла «Задержка 1» = 0 с), поэтому
+        // стимул может появиться сразу: ждём его, а не фиксированную паузу.
         await page.waitForFunction(() => !!document.querySelector('#stim svg path'), null, { timeout: 10000 });
 
         const shown = await page.evaluate(() => {

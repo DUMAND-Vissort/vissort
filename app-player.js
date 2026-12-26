@@ -108,11 +108,11 @@
         return active.resume();
     }
 
-    // Окно показа статического узла (мс): «Время показа» не короче анимаций узла —
-    // ровно как в v10 (`sd = node.duration || 1000`, затем максимум с длительностями
-    // цветовой/фоновой/круговой анимаций). ЖС сюда не попадает: там тайминги кадра.
-    function showWindowMs(node) {
-        let ms = node.duration || 1000;
+    // Длительности «старых» анимаций узла (цвет/фон/круги) — окно показа не может
+    // быть короче них (как в v10). Без node.duration: у узла с блоком ЖС «Показ»
+    // задаёт инспектор, а не поле узла (1000 мс по умолчанию).
+    function animationWindowMs(node) {
+        let ms = 0;
         if (node.singleStimDynamicEnabled) ms = Math.max(ms, node.singleStimDuration || 0);
         if (node.singleBgDynamicEnabled) ms = Math.max(ms, node.singleBgDuration || 0);
         if (node.singleCircleEnabled) {
@@ -121,6 +121,40 @@
             ms = Math.max(ms, inner, outer);
         }
         return ms;
+    }
+
+    // Окно показа статического узла (мс): «Время показа» не короче анимаций узла —
+    // ровно как в v10 (`sd = node.duration || 1000`, затем максимум с длительностями
+    // цветовой/фоновой/круговой анимаций). Узел с блоком ЖС идёт через
+    // frameTimingMs: там «Показ» задаёт инспектор.
+    function showWindowMs(node) {
+        return Math.max(node.duration || 1000, animationWindowMs(node));
+    }
+
+    // Тайминги шага из кадра ЖС (frame.lifecycle, СЕКУНДЫ → мс) — «Тайминги кадра (с)»
+    // инспектора: единственный UI таймингов узла. Работают при ЛЮБОЙ галочке
+    // «Динамика»: с ней «Показ» — длительность перехода старт → конец, без неё —
+    // длительность статичного показа стартового вида; «Задержка 1/2» — паузы до и
+    // после шага, «Ожидание ответа» — окно ответа после показа. Раньше статический
+    // путь брал node.duration/delay1/delay2 (1000/1000/1000 мс) и стимул мигал
+    // 1 Гц независимо от полей инспектора, а «Задержка 2» кадра не читалась вовсе
+    // (пауза после кадра бралась из узла — 1 с вместо заданных секунд).
+    // Секунды читаем так же, как vissort-stimulus.frameTiming: 0/пусто → 10 с.
+    function frameTimingMs(node) {
+        const dyn = node && node.params && node.params.stimulusDynamic;
+        const frame = dyn && Array.isArray(dyn.frames) ? dyn.frames[0] : null;
+        const lc = frame && frame.lifecycle;
+        if (!lc) return null;
+        const secs = (v, def) => {
+            const n = parseFloat(v);
+            return Math.max(0, Number.isFinite(n) ? n : def);
+        };
+        return {
+            delay1Ms: secs(lc.delay1, 0) * 1000,
+            durationMs: Math.max((lc.duration ? lc.duration : 10) * 1000, animationWindowMs(node)),
+            responseMs: secs(lc.responseTime, 0) * 1000,
+            delay2Ms: secs(lc.delay2, 0) * 1000
+        };
     }
 
     function startPlayer() {
@@ -277,21 +311,23 @@
             else startBlink(node);
         }
 
-        // Тайминги узлов редактора — в МИЛЛИСЕКУНДАХ (инспектор «Показ 1 с» → 1000,
-        // «Задержка 1/2» по 1000, как и в v10: `sd = node.duration || 1000`).
-        // Движок для плоского узла читает `duration`/`response` как СЕКУНДЫ и полей
-        // `delay1`/`delay2` не знает — поэтому хост переводит их в явные `*Ms`-поля
-        // движка. Иначе «Показ 1000» превращался в 1000 секунд и статический узел
-        // висел без таймаута (при включённом ЖС тайминги берутся из кадра —
-        // frame.lifecycle, секунды — и это работало). «Ожидание ответа» хост
-        // по-прежнему обнуляет: v10 поле `response` не читал.
+        // Тайминги шага. У узла «Стимул» их задаёт только кадр ЖС (frame.lifecycle,
+        // секунды) — см. frameTimingMs; берём их и при выключенной «Динамике»,
+        // иначе статический узел играл по node.duration/delay1/delay2
+        // (1000/1000/1000 мс → мигал 1 Гц мимо полей инспектора).
+        // У остальных узлов (нет блока ЖС: сравнение, чтение, логика) — старые
+        // мс-поля узла, как в v10: «Показ» не короче анимаций, «Ожидание ответа» 0.
         const programNodes = nodes.map(n =>
-            Object.assign({}, n, {
-                durationMs: showWindowMs(n),
-                responseMs: 0,
-                delay1Ms: n.delay1 > 0 ? n.delay1 : 0,
-                delay2Ms: n.delay2 > 0 ? n.delay2 : 1000
-            })
+            Object.assign(
+                {},
+                n,
+                frameTimingMs(n) || {
+                    durationMs: showWindowMs(n),
+                    responseMs: 0,
+                    delay1Ms: n.delay1 > 0 ? n.delay1 : 0,
+                    delay2Ms: n.delay2 > 0 ? n.delay2 : 1000
+                }
+            )
         );
 
         const host = {
