@@ -166,6 +166,54 @@ test('узел без ответа: направление фиксирован�
     assert.equal(h.saved[0].outcome, 'timeout');
 });
 
+// ==================== «ЗАДЕРЖКА 1» ВНУТРИ ШАГА (▶ редактора) ====================
+// host.delay1HoldsView: «Задержка 1» держит стартовый вид на экране перед КАЖДЫМ
+// шагом (как у кадра ЖС), а не паузой пустого экрана только перед узлом.
+test('статика + host.delay1HoldsView: «Задержка 1» держит стартовый вид на каждом шаге', () => {
+    const node = staticProgram({ seriesSize: 2, durationMs: 400, responseMs: 100, delay1Ms: 500, delay2Ms: 300 });
+    const h = makeHost();
+    h.host.delay1HoldsView = true;
+    const e = PE.create({ host: h.host, program: node });
+    e.start();
+
+    // пустой паузы перед узлом нет — стимул на экране сразу
+    assert.equal(e.getState().phase, 'show');
+    assert.equal(h.renders.length, 1);
+
+    // 500 («Задержка 1») + 400 («Показ») + 100 («Ожидание ответа») = 1000 мс
+    sb.advance(999);
+    assert.equal(h.saved.length, 0);
+    sb.advance(1);
+    assert.equal(h.saved.length, 1, 'первый шаг закрыт по таймауту');
+    assert.equal(h.saved[0].outcome, 'timeout');
+
+    // «Задержка 2» 300 мс — пауза, затем второй шаг снова со «Задержкой 1»
+    sb.advance(300);
+    assert.equal(h.renders.length, 2);
+    sb.advance(999);
+    assert.equal(h.saved.length, 1, 'второй шаг тоже держит «Задержку 1»');
+    sb.advance(1);
+    assert.equal(h.saved.length, 2);
+});
+
+test('без delay1HoldsView: «Задержка 1» — пауза перед узлом (как было у пациента)', () => {
+    const node = staticProgram({ seriesSize: 1, durationMs: 400, responseMs: 0, delay1Ms: 500, delay2Ms: 100 });
+    const h = makeHost();
+    const e = PE.create({ host: h.host, program: node });
+    e.start();
+
+    assert.equal(e.getState().phase, 'wait', 'пауза перед узлом (goWait)');
+    assert.equal(h.renders.length, 0, 'сначала пустой экран, стимул ещё не показан');
+    sb.advance(499);
+    assert.equal(h.renders.length, 0);
+    sb.advance(1);
+    assert.equal(h.renders.length, 1);
+    sb.advance(399);
+    assert.equal(h.saved.length, 0);
+    sb.advance(1);
+    assert.equal(h.saved.length, 1);
+});
+
 // ==================== ЖИВОЙ СТИМУЛ ====================
 test('ЖС: «Задержка 1» → переход t 0→1 → второй кадр серии → конец серии', () => {
     const f1 = frameSpec();

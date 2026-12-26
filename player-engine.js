@@ -328,7 +328,12 @@
                 emit('special-node', { nodeId: node.id, type: node.type });
                 return;
             }
-            goWait(playStep, node.delay1Ms);
+            // «Задержка 1»: по умолчанию — пауза пустого экрана перед узлом (пациент).
+            // Хост может попросить держать её ВНУТРИ шага стартовым видом
+            // (`host.delay1HoldsView`) — тогда перед каждым шагом на экране стоит
+            // стартовый вид delay1Ms: так работает ▶ редактора (одинаково с «Динамикой»
+            // и без неё), и «Задержка 1» не теряется на 2-м и следующих шагах серии.
+            goWait(playStep, host.delay1HoldsView ? 0 : node.delay1Ms);
         }
 
         function playStep() {
@@ -349,13 +354,17 @@
         }
 
         // Статика: показать → ждать ответ до «Показ + Ожидание ответа».
+        // С `host.delay1HoldsView` стартовый вид (он же статичный) стоит на экране
+        // ещё и «Задержку 1» — как стартовый вид кадра ЖС: экранное время шага
+        // одинаковое с «Динамикой» и без неё (Задержка 1 → Показ → Ожидание ответа).
         function playStaticStep() {
             st.phase = PHASE.SHOW;
             paint(global.VissortStimulus.resolveView(node.raw, null, 0, st.direction));
             emit('stimulus', { nodeId: st.nodeId, direction: st.direction, t: 1, dynamic: false });
+            var hold = host.delay1HoldsView ? node.delay1Ms : 0;
             schedule(function () {
                 finishStep('timeout');
-            }, node.durationMs + node.responseMs);
+            }, hold + node.durationMs + node.responseMs);
         }
 
         // Живой стимул: «Задержка 1» → переход кадра (t: 0 → 1) → окно ответа.

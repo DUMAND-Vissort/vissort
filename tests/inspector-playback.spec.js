@@ -464,14 +464,13 @@ test.describe('Сценарий в инспекторе: проигрывани�
         expect(exited.running).toBe(false);
     });
 
-    // Регрессия 26.12.2026: «Тайминги кадра (с)» инспектора — единственный UI
-    // таймингов узла «Стимул», но статический путь (галочка «Динамика» снята)
-    // играл по полям узла node.duration/delay1/delay2 = 1000/1000/1000 мс:
-    // стимул мигал 1 Гц мимо заданных 3/5/3/3 с. Теперь тайминги шага всегда
-    // берутся из кадра ЖС (app-player.js → frameTimingMs).
+    // «Задержка 1» — стартовый вид на экране перед КАЖДЫМ шагом (как у кадра ЖС):
+    // без «Динамики» статичный вид стоит «Задержку 1», затем «Показ» и «Ожидание
+    // ответа» — экранное время шага одинаковое с «Динамикой» и без неё (см.
+    // player-engine.js → host.delay1HoldsView).
     test('тайминги кадра работают без «Динамики»: задержка 1 / показ / ответ / задержка 2', async ({ page }) => {
         await openAdmin(page);
-        // «Динамика» снята: тайминги — 0.6 / 0.4 / 0.2 / 0.5 с (в мс: 600/1000/500)
+        // «Динамика» снята: тайминги — 0.6 / 0.4 / 0.2 / 0.5 с
         await singleNodeScenario(page, {
             dynOn: false,
             fields: { 'dyn-delay1': 0.6, 'dyn-duration': 0.4, 'dyn-response': 0.2, 'dyn-delay2': 0.5 }
@@ -485,17 +484,46 @@ test.describe('Сценарий в инспекторе: проигрывани�
         const gap = firstOn ? segs[segs.indexOf(firstOn) + 1] : null;
 
         expect(firstOn, 'стимул показан').toBeTruthy();
-        // клик ▶ + «Задержка 1» 0.6 с (по полям узла было бы 1 с)
-        expect(firstOn.at, '«Задержка 1» из инспектора').toBeGreaterThanOrEqual(450);
-        expect(firstOn.at).toBeLessThanOrEqual(1000);
-        // «Показ» 0.4 + «Ожидание ответа» 0.2 (по полям узла было бы 1 с)
-        expect(firstOn.ms, '«Показ» + «Ожидание ответа»').toBeGreaterThanOrEqual(400);
-        expect(firstOn.ms).toBeLessThanOrEqual(850);
+        // стартовый вид появляется сразу (раньше был пустой экран 1 с из полей узла)
+        expect(firstOn.at, 'стимул на экране сразу').toBeLessThanOrEqual(300);
+        // «Задержка 1» 0.6 + «Показ» 0.4 + «Ожидание ответа» 0.2 = 1.2 с
+        expect(firstOn.ms, '«Задержка 1» + «Показ» + «Ожидание ответа»').toBeGreaterThanOrEqual(1000);
+        expect(firstOn.ms).toBeLessThanOrEqual(1500);
         // «Задержка 2» 0.5 с (раньше кадр не читался — пауза 1 с)
         expect(gap.on, 'после шага стимул скрыт').toBe(false);
         expect(gap.ms, '«Задержка 2» из инспектора').toBeGreaterThanOrEqual(300);
         expect(gap.ms).toBeLessThanOrEqual(800);
-        // и следующий шаг снова после паузы
+        // и следующий шаг серии снова со стартовым видом
+        expect(segs[segs.indexOf(gap) + 1]?.on, 'второй шаг серии').toBe(true);
+    });
+
+    // С «Динамикой» «Задержка 1» применялась дважды на первом шаге: пустой экран
+    // (node.delay1Ms) + удержание стартового вида (frame.lifecycle.delay1), а на
+    // следующих шагах — один раз. Теперь один раз перед каждым шагом.
+    test('«Задержка 1» с «Динамикой» — стартовый вид перед КАЖДЫМ шагом, без двойной паузы', async ({ page }) => {
+        await openAdmin(page);
+        await singleNodeScenario(page, {
+            dynOn: true,
+            fields: { ...LIVE_FRAME_1S, 'dyn-delay1': 0.5, 'dyn-duration': 0.4, 'dyn-response': 0, 'dyn-delay2': 0.3 }
+        });
+
+        await startSampling(page);
+        await page.click('#btn-player');
+        await page.waitForTimeout(2400);
+        const segs = segments(await readSamples(page));
+        const firstOn = segs.find((s) => s.on);
+        const gap = firstOn ? segs[segs.indexOf(firstOn) + 1] : null;
+
+        expect(firstOn, 'стартовый вид кадра показан').toBeTruthy();
+        // не пустой экран 0.5 с перед узлом, как было из-за node.delay1Ms
+        expect(firstOn.at, 'кадр на экране сразу').toBeLessThanOrEqual(300);
+        // «Задержка 1» 0.5 (стартовый вид) + переход 0.4 = 0.9 с
+        expect(firstOn.ms, '«Задержка 1» + переход').toBeGreaterThanOrEqual(700);
+        expect(firstOn.ms).toBeLessThanOrEqual(1200);
+        expect(gap.on).toBe(false);
+        expect(gap.ms, '«Задержка 2»').toBeGreaterThanOrEqual(150);
+        expect(gap.ms).toBeLessThanOrEqual(600);
+        // второй шаг: та же «Задержка 1» (раньше на 2-м шаге её давал только кадр)
         expect(segs[segs.indexOf(gap) + 1]?.on, 'второй шаг серии').toBe(true);
     });
 
