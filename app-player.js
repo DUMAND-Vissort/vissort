@@ -143,11 +143,13 @@
     // Кадр-источник — тот, что правит инспектор (frames[0]); если у него нет
     // lifecycle (старые данные), берём первый кадр с lifecycle: узел не должен
     // играть по мс-полям узла только из-за галочки «Динамика».
+    // Картинку берёт движок из того же frames[0] (player-engine: viewFrame /
+    // paintStatic), поэтому тайминги и вид при вкл и выкл «Динамике» одни и те же.
     function frameTimingMs(node) {
         const dyn = node && node.params && node.params.stimulusDynamic;
         const frames = dyn && Array.isArray(dyn.frames) ? dyn.frames : [];
         const frame =
-            (frames[0] && frames[0].lifecycle ? frames[0] : frames.find(f => f && f.lifecycle)) || null;
+            (frames[0] && frames[0].lifecycle ? frames[0] : frames.find((f) => f && f.lifecycle)) || null;
         const lc = frame && frame.lifecycle;
         if (!lc) return null;
         const secs = (v, def) => {
@@ -164,7 +166,7 @@
 
     function startPlayer() {
         const nodes = global.AppState?.nodes || [];
-        const startNode = nodes.find(n => n.isStart && n.isActive);
+        const startNode = nodes.find((n) => n.isStart && n.isActive);
         if (!startNode) {
             console.warn('[app-player] Нет стартового узла (isStart = true)');
             return;
@@ -181,7 +183,7 @@
         const canvas = document.getElementById('canvas');
         // Сырые узлы — нужны только для свойств, которых движок не знает
         // (мерцание, дефокус): приходят по id в событиях движка.
-        const rawById = new Map(nodes.map(n => [String(n.id), n]));
+        const rawById = new Map(nodes.map((n) => [String(n.id), n]));
 
         if (canvas) canvas.style.display = 'none';
         if (stimDisplay) {
@@ -243,7 +245,8 @@
         // ==================== ХОСТ ДВИЖКА ====================
         function renderVisual(visual) {
             if (stim) stim.innerHTML = visual.html;
-            if (stimDisplay) stimDisplay.style.backgroundColor = `rgb(${visual.bg.r},${visual.bg.g},${visual.bg.b})`;
+            if (stimDisplay)
+                stimDisplay.style.backgroundColor = `rgb(${visual.bg.r},${visual.bg.g},${visual.bg.b})`;
         }
 
         function hideStimulus() {
@@ -256,15 +259,29 @@
                 lastStimulus = payload;
                 decorate(payload);
                 if (payload.dynamic) {
-                    console.log('[app-player] Запуск узла:', payload.nodeId, '| ЖС, кадр', (payload.frameIndex || 0) + 1, '| направление:', payload.direction);
+                    console.log(
+                        '[app-player] Запуск узла:',
+                        payload.nodeId,
+                        '| ЖС, кадр',
+                        (payload.frameIndex || 0) + 1,
+                        '| направление:',
+                        payload.direction
+                    );
                 } else {
-                    console.log('[app-player] Запуск узла:', payload.nodeId, '| направление:', payload.direction);
+                    console.log(
+                        '[app-player] Запуск узла:',
+                        payload.nodeId,
+                        '| направление:',
+                        payload.direction
+                    );
                 }
                 return;
             }
             if (type === 'step-finished') {
                 if (payload.answer != null) {
-                    console.log(`[app-player] Ответ: ${payload.answer}, правильный: ${payload.direction}, верно: ${payload.isCorrect}`);
+                    console.log(
+                        `[app-player] Ответ: ${payload.answer}, правильный: ${payload.direction}, верно: ${payload.isCorrect}`
+                    );
                 } else {
                     console.log(`[app-player] Таймаут: ${payload.nodeId} (шаг ${payload.seriesStep + 1})`);
                 }
@@ -279,9 +296,11 @@
                 // Пауза после конца сценария уже ничего не остановит — кнопку гасим.
                 const btnPause = document.getElementById('btn-pause-player');
                 if (btnPause) btnPause.disabled = true;
-                console.log(payload.reason === 'end-of-graph'
-                    ? '[app-player] Граф завершён'
-                    : `[app-player] Сценарий завершён: ${payload.reason}`);
+                console.log(
+                    payload.reason === 'end-of-graph'
+                        ? '[app-player] Граф завершён'
+                        : `[app-player] Сценарий завершён: ${payload.reason}`
+                );
                 return;
             }
             if (type === 'stopped') {
@@ -323,7 +342,7 @@
         // движок держит стартовым видом внутри каждого шага (host.delay1HoldsView).
         // У остальных узлов (нет блока ЖС: сравнение, чтение, логика) — старые
         // мс-поля узла, как в v10: «Показ» не короче анимаций, «Ожидание ответа» 0.
-        const programNodes = nodes.map(n =>
+        const programNodes = nodes.map((n) =>
             Object.assign(
                 {},
                 n,
@@ -344,7 +363,8 @@
             cancelRaf: (id) => cancelAnimationFrame(id),
             random: Math.random,
             // Острота/дистанция/PPI берутся из узла (как в v10): host.metrics не задаём.
-            acuityToSizePx: (acuity, distance, ppi) => global.VissortCore.acuityToSizePx(acuity, distance, ppi),
+            acuityToSizePx: (acuity, distance, ppi) =>
+                global.VissortCore.acuityToSizePx(acuity, distance, ppi),
             // «Задержка 1» — внутри шага: стартовый вид стоит на экране delay1Ms перед
             // показом/переходом (у ЖС это уже так — frame.lifecycle.delay1; у статики
             // теперь тоже), иначе пауза была бы только перед первым шагом узла, а с
@@ -379,7 +399,7 @@
             display: flex; gap: 10px; z-index: 10005;
         `;
 
-        ALL_DIRS.forEach(dir => {
+        ALL_DIRS.forEach((dir) => {
             const btn = document.createElement('button');
             btn.textContent = ARROW[dir];
             btn.dataset.dir = dir;

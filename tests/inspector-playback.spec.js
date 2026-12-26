@@ -49,10 +49,18 @@ async function mockAdminLogin(page) {
     await page.route('**/auth/v1/**', async (route) => {
         const url = route.request().url();
         if (url.includes('/user')) {
-            return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fakeUser) });
+            return route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify(fakeUser)
+            });
         }
         if (url.includes('/token') || url.includes('/session')) {
-            return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fakeSession) });
+            return route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify(fakeSession)
+            });
         }
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) });
     });
@@ -322,7 +330,9 @@ test.describe('Сценарий в инспекторе: проигрывани�
         expect(await page.evaluate(() => document.getElementById('stim').innerHTML)).toBe('');
     });
 
-    test('«Выйти в редактор» посреди ЖС останавливает кадр (v10 доигрывал его в скрытом оверлее)', async ({ page }) => {
+    test('«Выйти в редактор» посреди ЖС останавливает кадр (v10 доигрывал его в скрытом оверлее)', async ({
+        page
+    }) => {
         await openAdmin(page);
         // Один узел — ЖС с переходом на 12 с. Если кадр не остановлен, он продолжит
         // перерисовывать #stim уже после выхода (так вёл себя AppPlayer v10: rAF-цикл
@@ -404,7 +414,9 @@ test.describe('Сценарий в инспекторе: проигрывани�
         await page.click('#btn-pause-player'); // «▶ Продолжить»
         await waitStaticFrame(page); // движок сам вернул тот же вид стимула
         expect(await page.evaluate(() => window.AppPlayer.getState().phase)).toBe('show');
-        expect(await page.evaluate(() => document.getElementById('btn-pause-player').textContent)).toContain('Пауза');
+        expect(await page.evaluate(() => document.getElementById('btn-pause-player').textContent)).toContain(
+            'Пауза'
+        );
 
         await page.click('#btn-stop-player');
         await page.waitForTimeout(200);
@@ -468,7 +480,9 @@ test.describe('Сценарий в инспекторе: проигрывани�
     // без «Динамики» статичный вид стоит «Задержку 1», затем «Показ» и «Ожидание
     // ответа» — экранное время шага одинаковое с «Динамикой» и без неё (см.
     // player-engine.js → host.delay1HoldsView).
-    test('тайминги кадра работают без «Динамики»: задержка 1 / показ / ответ / задержка 2', async ({ page }) => {
+    test('тайминги кадра работают без «Динамики»: задержка 1 / показ / ответ / задержка 2', async ({
+        page
+    }) => {
         await openAdmin(page);
         // «Динамика» снята: тайминги — 0.6 / 0.4 / 0.2 / 0.5 с
         await singleNodeScenario(page, {
@@ -500,11 +514,19 @@ test.describe('Сценарий в инспекторе: проигрывани�
     // С «Динамикой» «Задержка 1» применялась дважды на первом шаге: пустой экран
     // (node.delay1Ms) + удержание стартового вида (frame.lifecycle.delay1), а на
     // следующих шагах — один раз. Теперь один раз перед каждым шагом.
-    test('«Задержка 1» с «Динамикой» — стартовый вид перед КАЖДЫМ шагом, без двойной паузы', async ({ page }) => {
+    test('«Задержка 1» с «Динамикой» — стартовый вид перед КАЖДЫМ шагом, без двойной паузы', async ({
+        page
+    }) => {
         await openAdmin(page);
         await singleNodeScenario(page, {
             dynOn: true,
-            fields: { ...LIVE_FRAME_1S, 'dyn-delay1': 0.5, 'dyn-duration': 0.4, 'dyn-response': 0, 'dyn-delay2': 0.3 }
+            fields: {
+                ...LIVE_FRAME_1S,
+                'dyn-delay1': 0.5,
+                'dyn-duration': 0.4,
+                'dyn-response': 0,
+                'dyn-delay2': 0.3
+            }
         });
 
         await startSampling(page);
@@ -533,7 +555,13 @@ test.describe('Сценарий в инспекторе: проигрывани�
         await openAdmin(page);
         await singleNodeScenario(page, {
             dynOn: true,
-            fields: { ...LIVE_FRAME_1S, 'dyn-delay1': 0, 'dyn-duration': 0.4, 'dyn-response': 0, 'dyn-delay2': 0.6 }
+            fields: {
+                ...LIVE_FRAME_1S,
+                'dyn-delay1': 0,
+                'dyn-duration': 0.4,
+                'dyn-response': 0,
+                'dyn-delay2': 0.6
+            }
         });
 
         await startSampling(page);
@@ -555,9 +583,17 @@ test.describe('Сценарий в инспекторе: проигрывани�
     // короче анимаций узла (showWindowMs) — теперь и у ЖС-кадра тоже
     // (player-engine.js → host.frameTimingFromNode), поэтому время шага не зависит от
     // галочки «Динамика»: раньше ЖС брал только lifecycle кадра (0.4 с), а статика 1.2 с.
-    test('«Показ» короче старой анимации узла — время шага одинаково с «Динамикой» и без', async ({ page }) => {
+    test('«Показ» короче старой анимации узла — время шага одинаково с «Динамикой» и без', async ({
+        page
+    }) => {
         await openAdmin(page);
-        const fields = { ...LIVE_FRAME_1S, 'dyn-delay1': 0, 'dyn-duration': 0.4, 'dyn-response': 0, 'dyn-delay2': 0.3 };
+        const fields = {
+            ...LIVE_FRAME_1S,
+            'dyn-delay1': 0,
+            'dyn-duration': 0.4,
+            'dyn-response': 0,
+            'dyn-delay2': 0.3
+        };
         // Узел A — «Динамика» снята, узел B — включена; у обоих одна старая анимация узла
         for (let i = 0; i < 2; i++) {
             await addStimNode(page);
@@ -587,8 +623,150 @@ test.describe('Сценарий в инспекторе: проигрывани�
         // окно шага = max(«Показ» 0.4 с, анимация узла 1.2 с) = 1.2 с в обоих режимах
         expect(ons[0].ms, 'узел A без «Динамики»: max(«Показ», анимация узла)').toBeGreaterThanOrEqual(1000);
         expect(ons[0].ms).toBeLessThanOrEqual(1500);
-        expect(ons[2].ms, 'узел B с «Динамикой»: max(«Показ», анимация узла), а не 0.4 с кадра').toBeGreaterThanOrEqual(1000);
+        expect(
+            ons[2].ms,
+            'узел B с «Динамикой»: max(«Показ», анимация узла), а не 0.4 с кадра'
+        ).toBeGreaterThanOrEqual(1000);
         expect(ons[2].ms).toBeLessThanOrEqual(1500);
-        expect(Math.abs(ons[2].ms - ons[0].ms), 'время шага не зависит от «Динамики»').toBeLessThanOrEqual(160);
+        expect(Math.abs(ons[2].ms - ons[0].ms), 'время шага не зависит от «Динамики»').toBeLessThanOrEqual(
+            160
+        );
+    });
+
+    // «Динамика» добавляет только временное изменение значений переменных (D, яркость,
+    // масштаб, фон). Картинка без неё — ровно стартовый вид кадра ЖС (t = 0), тот же,
+    // что держит «Задержка 1» с включённой «Динамикой», и за весь шаг он не меняется
+    // (player-engine: viewFrame / paintStatic). Цвета самого узла на картинку не влияют.
+    test('картинка без «Динамики» = стартовый вид кадра с «Динамикой» и не меняется за шаг', async ({
+        page
+    }) => {
+        await openAdmin(page);
+        const fields = {
+            ...LIVE_FRAME_1S,
+            'dyn-delay1': 0.6,
+            'dyn-duration': 0.8,
+            'dyn-response': 0,
+            'dyn-delay2': 0.2,
+            'dyn-stim-bright-start': 90,
+            'dyn-stim-bright-end': 40,
+            'dyn-stim-size-start': 100,
+            'dyn-stim-size-end': 200,
+            'dyn-bg-start': 0.6,
+            'dyn-bg-end': 1.6,
+            'dyn-bg-bright-start': 80,
+            'dyn-bg-bright-end': 30
+        };
+        await addStimNode(page);
+        await setFields(page, fields);
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+        // directionMode: 'fixed' → направление всегда «вверх»: картинка шага
+        // детерминирована и её можно сравнить побайтово. Цвета узла «устарели»
+        // (зелёный стимул, серый фон) — картинка всё равно берётся из кадра ЖС.
+        await page.evaluate(() => {
+            Object.assign(window.AppState.nodes[0], {
+                seriesSize: 1,
+                isStart: true,
+                isActive: true,
+                directionMode: 'fixed',
+                stimDirectionFixed: 'вверх',
+                stimR: 0,
+                stimG: 255,
+                stimB: 0,
+                stimBrightness: 100,
+                bgR: 9,
+                bgG: 9,
+                bgB: 9,
+                bgBrightness: 100
+            });
+        });
+
+        // Стартовый вид кадра: цвет по D стартового шага × стартовая яркость
+        const exp = await page.evaluate(() => {
+            const C = window.VissortCore;
+            const S = window.VissortStimulus;
+            const f = window.AppState.nodes[0].params.stimulusDynamic.frames[0];
+            const stim = S.fillFromBg(
+                Object.assign({}, C.getColorByD(f.stim.startD, 100)),
+                f.stim.startBright
+            );
+            const bg = S.fillFromBg(Object.assign({}, C.getColorByD(f.bg.startD, 100)), f.bg.startBright);
+            return {
+                stim: `fill="rgb(${stim.r},${stim.g},${stim.b})"`,
+                bg: `rgb(${bg.r},${bg.g},${bg.b})`
+            };
+        });
+
+        // Снимок картинки: innerHTML #stim (svg + d) и фон оверлея #stim-display
+        const startShots = () =>
+            page.evaluate(() => {
+                window.__pics = [];
+                window.__picTimer = setInterval(() => {
+                    window.__pics.push({
+                        html: (document.getElementById('stim')?.innerHTML || '').replace(/\s+/g, ''),
+                        bg: (document.getElementById('stim-display')?.style.backgroundColor || '').replace(
+                            /\s+/g,
+                            ''
+                        )
+                    });
+                }, 40);
+            });
+        const readShots = () =>
+            page.evaluate(() => {
+                clearInterval(window.__picTimer);
+                return window.__pics.filter((p) => p.html !== '');
+            });
+
+        // 1. «Динамика» снята: «Задержка 1» 0.6 с + «Показ» 0.8 с — один и тот же вид
+        await startShots();
+        await page.click('#btn-player');
+        await page.waitForTimeout(1250);
+        const off = await readShots();
+        expect(off.length, 'стимул показан').toBeGreaterThan(5);
+        expect(new Set(off.map((p) => p.html)).size, 'без «Динамики» картинка не меняется за весь шаг').toBe(
+            1
+        );
+        expect(new Set(off.map((p) => p.bg)).size).toBe(1);
+        expect(off[0].html, 'картинка — стартовый кадр ЖС, а не «устаревший» зелёный узел').toContain(
+            exp.stim
+        );
+        expect(off[0].bg, 'фон — стартовый шаг фона кадра').toBe(exp.bg);
+        const offPic = off[0];
+
+        // 2. «Динамика» включена: начало шага («Задержка 1» держит t = 0) — та же картинка,
+        //    дальше значения уходят к конечным (картинка меняется во времени)
+        await page.click('#btn-exit-player');
+        await page.waitForTimeout(200);
+        await page.check('#dyn-enabled');
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+        await page.evaluate(() => {
+            Object.assign(window.AppState.nodes[0], {
+                seriesSize: 1,
+                isStart: true,
+                isActive: true,
+                directionMode: 'fixed',
+                stimDirectionFixed: 'вверх',
+                stimR: 0,
+                stimG: 255,
+                stimB: 0,
+                stimBrightness: 100,
+                bgR: 9,
+                bgG: 9,
+                bgB: 9,
+                bgBrightness: 100
+            });
+        });
+
+        await startShots();
+        await page.click('#btn-player');
+        await page.waitForTimeout(1250);
+        const on = await readShots();
+        expect(on.length).toBeGreaterThan(5);
+        expect(on[0].html, 'в начале шага картинка та же, что и без «Динамики»').toBe(offPic.html);
+        expect(on[0].bg).toBe(offPic.bg);
+        expect(new Set(on.map((p) => p.html)).size, 'с «Динамикой» вид меняется во времени').toBeGreaterThan(
+            2
+        );
     });
 });

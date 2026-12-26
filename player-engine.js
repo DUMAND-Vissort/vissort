@@ -78,10 +78,13 @@
         // «Особый» узел играет сам хост (сравнение, чтение, живой стимул пациента):
         // движок только сообщает 'special-node' и ждёт specialDone().
         var special = raw.special === true;
-        var frames =
-            !special && dyn && dyn.active === true && Array.isArray(dyn.frames) && dyn.frames.length > 0
-                ? dyn.frames
-                : null;
+        // Кадры ЖС есть у узла, открытого в инспекторе, всегда; играются они только
+        // при active === true. Стартовый кадр (frames[0]) нужен и БЕЗ «Динамики»:
+        // «Динамика» добавляет только временное изменение значений, а картинка
+        // статики — ровно стартовый вид кадра (см. viewFrame / paintStatic).
+        var dynFrames =
+            !special && dyn && Array.isArray(dyn.frames) && dyn.frames.length > 0 ? dyn.frames : null;
+        var frames = dynFrames && dyn.active === true ? dynFrames : null;
         var dirs = dirList();
         return {
             id: String(raw.id != null ? raw.id : 'node'),
@@ -104,13 +107,17 @@
             // статика: «Показ» и «Ожидание ответа»; явные durationMs/responseMs — в мс
             durationMs:
                 raw.durationMs != null ? raw.durationMs : (raw.duration != null ? raw.duration : 5) * 1000,
-            responseMs: raw.responseMs != null ? raw.responseMs : (raw.response != null ? raw.response : 0) * 1000,
+            responseMs:
+                raw.responseMs != null ? raw.responseMs : (raw.response != null ? raw.response : 0) * 1000,
             // паузы вокруг шага (мс): перед показом и после шага/серии
             delay1Ms: raw.delay1Ms != null ? Math.max(0, raw.delay1Ms) : 0,
             delay2Ms: raw.delay2Ms != null ? Math.max(0, raw.delay2Ms) : 0,
             // таймаут не закрывает шаг: он повторяется, пока не будет ответа
             retryOnTimeout: raw.retryOnTimeout === true,
             frames: frames,
+            // Вид статики: стартовый кадр ЖС (t = 0) — первый кадр блока «Живой
+            // стимул», тот же, что играет первый шаг серии с «Динамикой».
+            viewFrame: dynFrames ? dynFrames[0] : null,
             acuity: raw.stimAcuity != null ? raw.stimAcuity : 1.0,
             distanceM: raw.stimDistance != null ? raw.stimDistance : 1,
             ppi: raw.stimPPI != null ? raw.stimPPI : null,
@@ -131,7 +138,11 @@
             var links = [];
             (src.connections || []).forEach(function (c) {
                 if (c && c.fromId != null && c.toId != null) {
-                    links.push({ from: String(c.fromId), outcome: c.outcome != null ? c.outcome : null, to: String(c.toId) });
+                    links.push({
+                        from: String(c.fromId),
+                        outcome: c.outcome != null ? c.outcome : null,
+                        to: String(c.toId)
+                    });
                 }
             });
             var start = src.startId != null ? String(src.startId) : null;
@@ -256,6 +267,14 @@
             var view = global.VissortStimulus.resolveView(node.raw, frame, t, st.direction);
             paint(view);
         }
+        // Вид без «Динамики»: ровно стартовый вид кадра ЖС (t = 0), тот же расчёт,
+        // что у первого кадра перехода. «Динамика» добавляет только временное
+        // изменение значений переменных, поэтому картинка (цвет, яркость, масштаб,
+        // фон) при вкл и выкл галочке одна и та же — даже если цвета/яркости узла
+        // разошлись с кадром (старые данные, импорт, ручная правка).
+        function paintStatic() {
+            paint(global.VissortStimulus.resolveView(node.raw, node.viewFrame, 0, st.direction));
+        }
 
         // ---- отложенное продолжение ----
         // Отложить продолжение на ms: ms <= 0 — сразу (без таймера), иначе таймером.
@@ -357,14 +376,19 @@
         // С `host.delay1HoldsView` стартовый вид (он же статичный) стоит на экране
         // ещё и «Задержку 1» — как стартовый вид кадра ЖС: экранное время шага
         // одинаковое с «Динамикой» и без неё (Задержка 1 → Показ → Ожидание ответа).
+        // Картинка — стартовый вид кадра ЖС (paintStatic) и за весь шаг не меняется:
+        // без «Динамики» значений переменных никто не меняет.
         function playStaticStep() {
             st.phase = PHASE.SHOW;
-            paint(global.VissortStimulus.resolveView(node.raw, null, 0, st.direction));
-            emit('stimulus', { nodeId: st.nodeId, direction: st.direction, t: 1, dynamic: false });
+            paintStatic();
+            emit('stimulus', { nodeId: st.nodeId, direction: st.direction, t: 0, dynamic: false });
             var hold = host.delay1HoldsView ? node.delay1Ms : 0;
-            schedule(function () {
-                finishStep('timeout');
-            }, hold + node.durationMs + node.responseMs);
+            schedule(
+                function () {
+                    finishStep('timeout');
+                },
+                hold + node.durationMs + node.responseMs
+            );
         }
 
         // Тайминги шага ЖС. Хост ▶ редактора просит брать их из мс-полей узла
@@ -389,7 +413,13 @@
             var tm = stepTiming(frame);
             st.phase = PHASE.DELAY;
             paintFrame(frame, 0);
-            emit('stimulus', { nodeId: st.nodeId, direction: st.direction, t: 0, dynamic: true, frameIndex: st.seriesStep % frames.length });
+            emit('stimulus', {
+                nodeId: st.nodeId,
+                direction: st.direction,
+                t: 0,
+                dynamic: true,
+                frameIndex: st.seriesStep % frames.length
+            });
             if (tm.delay1Ms > 0) {
                 schedule(function () {
                     startAnim(frame, tm);
@@ -511,7 +541,10 @@
 
             // Ветка графа по исходу серии.
             var link = findLink(st.nodeId, outcome);
-            if (link) return goWait(function () { startNode(link.to); }, 0);
+            if (link)
+                return goWait(function () {
+                    startNode(link.to);
+                }, 0);
             finish('end-of-graph');
         }
 
@@ -595,7 +628,7 @@
                 // возврат рисует движок сам: «Задержка 1» — стартовый вид (t = 0),
                 // окно показа — последний кадр ЖС (t = 1) или статику узла.
                 if (step.frame) paintFrame(step.frame, st.phase === PHASE.SHOW ? 1 : 0);
-                else paint(global.VissortStimulus.resolveView(node.raw, null, 0, st.direction));
+                else paintStatic();
             }
             // Пауза застала «ожидание» (перед показом / после шага / у особого узла) —
             // продолжаем отложенное действие.

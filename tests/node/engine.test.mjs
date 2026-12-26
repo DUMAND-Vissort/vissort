@@ -131,7 +131,10 @@ test('статика: верный ответ → correct, время реакц
 
 test('статика: нет ответа → timeout по «Показ + Ожидание ответа»', () => {
     const h = makeHost();
-    const e = PE.create({ host: h.host, program: staticProgram({ seriesSize: 1, duration: 5, response: 1 }) });
+    const e = PE.create({
+        host: h.host,
+        program: staticProgram({ seriesSize: 1, duration: 5, response: 1 })
+    });
     e.start();
     sb.advance(5999);
     assert.equal(h.saved.length, 0);
@@ -157,7 +160,10 @@ test('статика: неверный ответ → wrong', () => {
 
 test('узел без ответа: направление фиксировано, ответы игнорируются', () => {
     const h = makeHost();
-    const e = PE.create({ host: h.host, program: staticProgram({ isActive: false, seriesSize: 1, duration: 1 }) });
+    const e = PE.create({
+        host: h.host,
+        program: staticProgram({ isActive: false, seriesSize: 1, duration: 1 })
+    });
     e.start();
     assert.equal(e.getState().direction, DIR.up);
     assert.equal(e.answer(DIR.up), false);
@@ -170,7 +176,13 @@ test('узел без ответа: направление фиксирован�
 // host.delay1HoldsView: «Задержка 1» держит стартовый вид на экране перед КАЖДЫМ
 // шагом (как у кадра ЖС), а не паузой пустого экрана только перед узлом.
 test('статика + host.delay1HoldsView: «Задержка 1» держит стартовый вид на каждом шаге', () => {
-    const node = staticProgram({ seriesSize: 2, durationMs: 400, responseMs: 100, delay1Ms: 500, delay2Ms: 300 });
+    const node = staticProgram({
+        seriesSize: 2,
+        durationMs: 400,
+        responseMs: 100,
+        delay1Ms: 500,
+        delay2Ms: 300
+    });
     const h = makeHost();
     h.host.delay1HoldsView = true;
     const e = PE.create({ host: h.host, program: node });
@@ -197,7 +209,13 @@ test('статика + host.delay1HoldsView: «Задержка 1» держит
 });
 
 test('без delay1HoldsView: «Задержка 1» — пауза перед узлом (как было у пациента)', () => {
-    const node = staticProgram({ seriesSize: 1, durationMs: 400, responseMs: 0, delay1Ms: 500, delay2Ms: 100 });
+    const node = staticProgram({
+        seriesSize: 1,
+        durationMs: 400,
+        responseMs: 0,
+        delay1Ms: 500,
+        delay2Ms: 100
+    });
     const h = makeHost();
     const e = PE.create({ host: h.host, program: node });
     e.start();
@@ -267,6 +285,78 @@ test('ЖС: ответ принимается во время анимации',
     assert.equal(h.saved[0].outcome, 'correct');
     assert.equal(h.saved[0].reactionTimeMs, 400);
     assert.equal(e.getState().phase, 'done');
+});
+
+// ==================== КАРТИНКА НЕ ЗАВИСИТ ОТ «ДИНАМИКИ» ====================
+// «Динамика» добавляет только временное изменение значений переменных (D, яркость,
+// масштаб, фон). Вид без неё — ровно стартовый вид кадра ЖС (t = 0): тот же расчёт
+// `resolveView(node.raw, frames[0], 0, dir)`, что у первого кадра перехода, и он не
+// меняется за весь шаг. Цвета/яркости самого узла на картинку не влияют, даже если
+// они разошлись с кадром (старые данные, импорт, ручная правка).
+test('статика без «Динамики»: картинка — стартовый вид кадра ЖС, а не цвета узла', () => {
+    const f = frameSpec({ lifecycle: { delay1: 0, duration: 1, responseTime: 0, delay2: 0 } });
+    const node = staticProgram({
+        seriesSize: 1,
+        delay1Ms: 0,
+        durationMs: 400,
+        responseMs: 0,
+        delay2Ms: 0,
+        params: { stimulusDynamic: { active: false, frames: [f] } }
+    });
+    const h = makeHost();
+    h.host.delay1HoldsView = true;
+    const e = PE.create({ host: h.host, program: node });
+    e.start();
+    const dir = e.getState().direction;
+    assert.deepEqual(
+        pick(h.renders[0]),
+        expected(node, f, 0, dir),
+        'вид = кадр t=0 (D = startD), а не белый стимул узла'
+    );
+
+    // за весь статичный показ картинка не меняется — значений никто не меняет
+    sb.advance(399);
+    assert.equal(h.renders.length, 1);
+    sb.advance(1);
+    assert.equal(h.renders.length, 1, 'статичный шаг рисует один вид за шаг');
+    assert.equal(h.saved.length, 1);
+});
+
+test('картинка шага одна и та же при вкл и выкл «Динамике»; «Динамика» меняет только значения во времени', () => {
+    const f = frameSpec({ lifecycle: { delay1: 0, duration: 1, responseTime: 0, delay2: 0 } });
+    const mk = (active) =>
+        staticProgram({
+            seriesSize: 1,
+            delay1Ms: 0,
+            durationMs: 1000,
+            responseMs: 0,
+            delay2Ms: 0,
+            params: { stimulusDynamic: { active, frames: [f] } }
+        });
+    const stat = makeHost();
+    const dyn = makeHost();
+    const s = PE.create({ host: stat.host, program: mk(false) });
+    const d = PE.create({ host: dyn.host, program: mk(true) });
+    s.start();
+    d.start();
+
+    // random у обоих хостов один → направление шага то же
+    const dir = s.getState().direction;
+    assert.equal(d.getState().direction, dir);
+    assert.deepEqual(pick(stat.renders[0]), expected(mk(false), f, 0, dir));
+    assert.deepEqual(pick(dyn.renders[0]), expected(mk(true), f, 0, dir));
+    assert.equal(stat.renders[0].html, dyn.renders[0].html, 'в начале шага картинка побайтово одна');
+    assert.deepEqual(pick(stat.renders[0]).bg, pick(dyn.renders[0]).bg, 'и фон тоже');
+
+    // дальше «Динамика» ведёт значения к конечным, статика стоит на стартовом виде
+    sb.advance(500);
+    assert.equal(stat.renders.length, 1, 'без «Динамики» картинка не меняется');
+    assert.deepEqual(pick(dyn.renders.at(-1)), expected(mk(true), f, 0.5, dir));
+    assert.notEqual(dyn.renders.at(-1).html, dyn.renders[0].html, 'с «Динамикой» вид меняется во времени');
+    sb.advance(500);
+    assert.deepEqual(pick(dyn.renders.at(-1)), expected(mk(true), f, 1, dir));
+    assert.equal(stat.renders.length, 1, 'без «Динамики» за весь шаг тот же стартовый вид');
+    assert.equal(stat.saved[0].outcome, 'timeout', 'шаг закрыт по таймауту');
 });
 
 // ==================== ТАЙМИНГИ ШАГА НЕ ЗАВИСЯТ ОТ «ДИНАМИКИ» ====================
@@ -453,7 +543,10 @@ function graphProgram() {
     const base = { nodeType: 'STIMULUS', isActive: true, seriesSize: 1, duration: 1, stimType: 'LETTER_E' };
     return {
         nodes: [
-            Object.assign({ id: 'A', isStart: true, stimR: 255, stimG: 255, stimB: 255, bgR: 0, bgG: 0, bgB: 0 }, base),
+            Object.assign(
+                { id: 'A', isStart: true, stimR: 255, stimG: 255, stimB: 255, bgR: 0, bgG: 0, bgB: 0 },
+                base
+            ),
             Object.assign({ id: 'B', stimR: 255, stimG: 0, stimB: 0, bgR: 0, bgG: 0, bgB: 0 }, base),
             Object.assign({ id: 'C', stimR: 0, stimG: 0, stimB: 255, bgR: 0, bgG: 0, bgB: 0 }, base)
         ],
@@ -497,8 +590,9 @@ test('граф: неверный исход серии → ветка wrong, к�
 
 // ==================== ПРОГРАММА ====================
 test('normalizeProgram: плоский сценарий и граф дают один формат', () => {
+    const flatFrame = { lifecycle: { duration: 1 } };
     const flat = PE.normalizeProgram({
-        params: { stimulusDynamic: { active: false, frames: [{ lifecycle: { duration: 1 } }] } },
+        params: { stimulusDynamic: { active: false, frames: [flatFrame] } },
         seriesSize: 3,
         duration: 2,
         response: 1,
@@ -513,6 +607,8 @@ test('normalizeProgram: плоский сценарий и граф дают о�
     assert.equal(n.requireAnswer, false);
     assert.equal(n.directionMode, 'fixed');
     assert.equal(n.frames, null, 'кадры играются только при active === true');
+    assert.equal(n.viewFrame, flatFrame, 'стартовый вид статики — frames[0] и без «Динамики»');
+    assert.equal(PE.normalizeProgram({ seriesSize: 1 }).nodes.flat.viewFrame, null, 'без ЖС — цвета узла');
 
     const g = PE.normalizeProgram({
         nodes: [
