@@ -48,6 +48,10 @@
             window.PlayerAnimation.stopAll();
         }
 
+        // Граф: движок снимает таймер шага без записи результата; возврат —
+        // через PlayerGraph.replay() после стабилизации дистанции.
+        if (window.PlayerGraph && window.PlayerGraph.holdShow) window.PlayerGraph.holdShow();
+
         PS.responsePhaseActive = false;
         const rb = document.getElementById('response-buttons');
         if (rb) rb.style.display = 'none';
@@ -188,6 +192,11 @@
             _n = null;
         }
         if (_n && PS.gNodes && PS.gNodes.indexOf(_n) !== -1) {
+            // Граф: движок и модуль сами знают, что переигрывать (шаг стимула,
+            // раунд сравнения, анимацию ЖС) — см. PlayerGraph.replay().
+            if (window.PlayerGraph && typeof window.PlayerGraph.replay === 'function') {
+                if (window.PlayerGraph.replay()) return;
+            }
             if (_n.nodeType === 'COMPARE') _callbacks.onPlayGraphCompareRound(_n);
             else _callbacks.onPlayGraphStimulus(_n);
             return;

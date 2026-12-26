@@ -57,8 +57,10 @@ export function createSandbox(opts = {}) {
         setTimeout: schedule,
         clearTimeout: cancel,
         document: {
+            body: { style: {} },
             createElement: () => ({ style: {}, textContent: '', innerHTML: '' }),
             querySelector: () => null,
+            querySelectorAll: () => [],
             getElementById: () => null
         }
     };

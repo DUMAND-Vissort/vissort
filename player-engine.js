@@ -22,6 +22,12 @@
 //   voice(key)                             → озвучка (может отсутствовать)
 //   save(result)                           → запись результата (может отсутствовать)
 //   onEvent(type, payload)                 → события движка (может отсутствовать)
+//   canShow(rawNode) → bool                → «можно показывать?» (может отсутствовать; false → ретрай)
+//   retryMs → мс                           → пауза между ретраями canShow (по умолчанию 500)
+//
+// События: node-started, stimulus, frame-end, step-finished, no-answer, no-answers,
+// series-finished, special-node, special-finished, held, paused, resumed, stopped,
+// session-finished.
 //
 // Движок чистый: ни DOM, ни собственных таймеров — всё время и весь ввод-вывод
 // приходят от хоста. Поэтому он одинаково работает в браузере и в Node-тестах.
@@ -32,6 +38,7 @@
 
     var PHASE = {
         IDLE: 'idle',
+        WAIT: 'wait', // ожидание перед показом: «Задержка 1», пауза между шагами, ретрай canShow
         DELAY: 'delay', // «Задержка 1» кадра ЖС: стимул уже на экране (t = 0)
         ANIM: 'anim', // переход кадра ЖС: t идёт 0 → 1
         SHOW: 'show', // стимул на экране, идёт окно показа/ответа
@@ -52,6 +59,13 @@
         return [d.up, d.down, d.left, d.right];
     }
 
+    // Порог «серия успешна» по размеру серии — из ядра (как в плеере пациента).
+    function defaultThreshold(size) {
+        var c = global.VissortCore;
+        if (c && typeof c.getThreshold === 'function') return c.getThreshold(size);
+        return Math.ceil((size || 0) / 2);
+    }
+
     // ==================== НОРМАЛИЗАЦИЯ ПРОГРАММЫ ====================
     // Программа — то, что умеет играть движок. Два формата на входе:
     //   • граф:   { nodes: [...], connections: [{fromId, outcome, toId}], startId? };
@@ -61,8 +75,11 @@
         raw = raw || {};
         var p = raw.params || {};
         var dyn = p.stimulusDynamic || raw.stimulusDynamic || null;
+        // «Особый» узел играет сам хост (сравнение, чтение, живой стимул пациента):
+        // движок только сообщает 'special-node' и ждёт specialDone().
+        var special = raw.special === true;
         var frames =
-            dyn && dyn.active === true && Array.isArray(dyn.frames) && dyn.frames.length > 0
+            !special && dyn && dyn.active === true && Array.isArray(dyn.frames) && dyn.frames.length > 0
                 ? dyn.frames
                 : null;
         var dirs = dirList();
@@ -70,13 +87,29 @@
             id: String(raw.id != null ? raw.id : 'node'),
             type: raw.nodeType || raw.type || 'STIMULUS',
             isStart: raw.isStart === true,
+            special: special,
             seriesSize: raw.seriesSize || 6,
-            requireAnswer: raw.isActive !== false,
-            directionMode: raw.isActive === false ? 'fixed' : 'random',
+            // сколько серий играется подряд на одном узле (граф пациента: node.seriesCount)
+            seriesTotal: raw.seriesTotal != null ? Math.max(1, parseInt(raw.seriesTotal, 10) || 1) : 1,
+            // порог «серия успешна» (по умолчанию — VissortCore.getThreshold)
+            seriesThreshold: raw.seriesThreshold != null ? raw.seriesThreshold : null,
+            requireAnswer: raw.requireAnswer != null ? raw.requireAnswer === true : raw.isActive !== false,
+            directionMode:
+                raw.directionMode === 'fixed' || raw.directionMode === 'random'
+                    ? raw.directionMode
+                    : raw.isActive === false
+                      ? 'fixed'
+                      : 'random',
             fixedDirection: raw.stimDirectionFixed || dirs[0],
-            // статика: «Показ» (с) и «Ожидание ответа» (с) — как в узлах плеера графа
-            durationMs: (raw.duration != null ? raw.duration : 5) * 1000,
-            responseMs: (raw.response != null ? raw.response : 0) * 1000,
+            // статика: «Показ» и «Ожидание ответа»; явные durationMs/responseMs — в мс
+            durationMs:
+                raw.durationMs != null ? raw.durationMs : (raw.duration != null ? raw.duration : 5) * 1000,
+            responseMs: raw.responseMs != null ? raw.responseMs : (raw.response != null ? raw.response : 0) * 1000,
+            // паузы вокруг шага (мс): перед показом и после шага/серии
+            delay1Ms: raw.delay1Ms != null ? Math.max(0, raw.delay1Ms) : 0,
+            delay2Ms: raw.delay2Ms != null ? Math.max(0, raw.delay2Ms) : 0,
+            // таймаут не закрывает шаг: он повторяется, пока не будет ответа
+            retryOnTimeout: raw.retryOnTimeout === true,
             frames: frames,
             acuity: raw.stimAcuity != null ? raw.stimAcuity : 1.0,
             distanceM: raw.stimDistance != null ? raw.stimDistance : 1,
@@ -134,6 +167,9 @@
             phase: PHASE.IDLE,
             nodeId: null,
             seriesStep: 0,
+            seriesIndex: 0,
+            seriesCorrect: 0,
+            seriesNoAnswer: 0,
             direction: null,
             lastDirection: null
         };
@@ -144,6 +180,8 @@
         var rafId = null;
         var step = null; // состояние шага { shownAt, answeredAt, answer, frame }
         var paused = null; // { phase } — фаза до паузы
+        var waitFn = null; // продолжение, отложенное до таймера/возврата с паузы
+        var waitMs = 0;
 
         // ---- служебное ----
         function now() {
@@ -219,6 +257,49 @@
             paint(view);
         }
 
+        // ---- отложенное продолжение ----
+        // Отложить продолжение на ms: ms <= 0 — сразу (без таймера), иначе таймером.
+        // Если хост поставил паузу (в т.ч. прямо в обработчике события), продолжение
+        // запоминается и запустится из resume().
+        function goWait(fn, ms) {
+            waitFn = fn || null;
+            waitMs = Math.max(0, ms || 0);
+            if (st.phase === PHASE.PAUSED) {
+                if (paused) paused.phase = PHASE.WAIT;
+                return;
+            }
+            if (st.phase === PHASE.DONE) {
+                waitFn = null;
+                return;
+            }
+            if (waitMs === 0) {
+                waitFn = null;
+                if (fn) fn();
+                return;
+            }
+            st.phase = PHASE.WAIT;
+            schedule(function () {
+                var f = waitFn;
+                waitFn = null;
+                if (f) f();
+            }, waitMs);
+        }
+
+        // ---- переходы по графу ----
+        function findLink(fromId, outcome) {
+            var key = outcome === 'correct' || outcome === 'wrong' ? outcome : 'timeout';
+            var link = null;
+            program.links.forEach(function (l) {
+                if (!link && l.from === fromId && l.outcome === key) link = l;
+            });
+            if (!link) {
+                program.links.forEach(function (l) {
+                    if (!link && l.from === fromId && (l.outcome == null || l.outcome === '')) link = l;
+                });
+            }
+            return link && program.nodes[link.to] ? link : null;
+        }
+
         // ---- шаги серии ----
         function startNode(id) {
             node = program.nodes[String(id)];
@@ -228,11 +309,36 @@
             }
             st.nodeId = node.id;
             st.seriesStep = 0;
-            playStep();
+            st.seriesIndex = 0;
+            st.seriesCorrect = 0;
+            st.seriesNoAnswer = 0;
+            emit('node-started', {
+                nodeId: node.id,
+                type: node.type,
+                special: node.special,
+                seriesSize: node.seriesSize,
+                seriesTotal: node.seriesTotal
+            });
+            if (st.phase === PHASE.DONE) return;
+            if (node.special) {
+                // Узел играет хост (сравнение / чтение / ЖС): движок ждёт specialDone().
+                waitFn = null;
+                waitMs = 0;
+                st.phase = PHASE.WAIT;
+                emit('special-node', { nodeId: node.id, type: node.type });
+                return;
+            }
+            goWait(playStep, node.delay1Ms);
         }
 
         function playStep() {
             if (st.phase === PHASE.DONE) return;
+            if (!node) return;
+            // Хост может попросить подождать (потеря лица, ожидание стабилизации).
+            if (host.canShow && host.canShow(node.raw) === false) {
+                goWait(playStep, host.retryMs != null ? host.retryMs : 500);
+                return;
+            }
             if (st.seriesStep >= node.seriesSize) return finishSeries(null);
             st.direction = pickDirection(node);
             st.lastDirection = st.direction;
@@ -321,41 +427,78 @@
             if (host.save) host.save(result);
             emit('step-finished', result);
 
-            st.seriesStep++;
             anim = null;
             step = null;
             if (st.phase === PHASE.DONE) return;
+
+            // «Повтор без ответа» (пациент): таймаут не закрывает шаг — он играется заново.
+            if (node.retryOnTimeout && outcome === 'timeout') {
+                st.seriesNoAnswer++;
+                emit('no-answer', {
+                    nodeId: st.nodeId,
+                    seriesStep: st.seriesStep,
+                    seriesSize: node.seriesSize,
+                    noAnswer: st.seriesNoAnswer
+                });
+                // Полная серия без единого ответа — движок сам ставит паузу.
+                if (st.seriesStep === 0 && st.seriesNoAnswer >= node.seriesSize) {
+                    emit('no-answers', { nodeId: st.nodeId, seriesSize: node.seriesSize });
+                    pause();
+                    goWait(playStep, node.delay2Ms);
+                    return;
+                }
+                goWait(playStep, node.delay2Ms);
+                return;
+            }
+
+            if (outcome === 'correct') st.seriesCorrect++;
+            st.seriesStep++;
             if (st.seriesStep >= node.seriesSize) finishSeries(outcome);
-            else playStep();
+            else goWait(playStep, node.delay2Ms);
         }
 
         function finishSeries(outcome) {
+            var threshold =
+                node.seriesThreshold != null ? node.seriesThreshold : defaultThreshold(node.seriesSize);
             emit('series-finished', {
                 nodeId: st.nodeId,
+                seriesIndex: st.seriesIndex,
+                seriesTotal: node.seriesTotal,
                 seriesSize: node.seriesSize,
+                seriesCorrect: st.seriesCorrect,
+                seriesNoAnswer: st.seriesNoAnswer,
+                threshold: threshold,
+                ok: st.seriesCorrect >= threshold,
+                allNoAnswers: st.seriesCorrect === 0 && st.seriesNoAnswer >= node.seriesSize,
                 outcome: outcome || null
             });
+            if (st.phase === PHASE.DONE) return;
+
+            // Следующая серия того же узла (граф пациента: node.seriesCount).
+            if (st.seriesIndex + 1 < node.seriesTotal) {
+                st.seriesIndex++;
+                st.seriesStep = 0;
+                st.seriesCorrect = 0;
+                st.seriesNoAnswer = 0;
+                goWait(playStep, node.delay2Ms);
+                return;
+            }
 
             if (program.kind !== 'graph') return finish('series-finished');
 
-            // Ветка графа по исходу последнего шага серии.
-            var key = outcome === 'correct' || outcome === 'wrong' ? outcome : 'timeout';
-            var link = null;
-            program.links.forEach(function (l) {
-                if (!link && l.from === st.nodeId && l.outcome === key) link = l;
-            });
-            if (!link) {
-                program.links.forEach(function (l) {
-                    if (!link && l.from === st.nodeId && (l.outcome == null || l.outcome === '')) link = l;
-                });
-            }
-            if (link && program.nodes[link.to]) return startNode(link.to);
+            // Ветка графа по исходу серии.
+            var link = findLink(st.nodeId, outcome);
+            if (link) return goWait(function () { startNode(link.to); }, 0);
             finish('end-of-graph');
         }
 
         function finish(reason) {
             unschedule();
             cancelRaf();
+            waitFn = null;
+            waitMs = 0;
+            anim = null;
+            step = null;
             st.phase = PHASE.DONE;
             if (host.hide) host.hide();
             emit('session-finished', { reason: reason || null });
@@ -367,10 +510,15 @@
             if (id != null) program.start = String(id);
             st.phase = PHASE.IDLE;
             st.seriesStep = 0;
+            st.seriesIndex = 0;
+            st.seriesCorrect = 0;
+            st.seriesNoAnswer = 0;
             st.lastDirection = null;
             anim = null;
             step = null;
             paused = null;
+            waitFn = null;
+            waitMs = 0;
             startNode(program.start);
             return engine;
         }
@@ -426,7 +574,71 @@
                 if (step.frame) paintFrame(step.frame, st.phase === PHASE.SHOW ? 1 : 0);
                 else paint(global.VissortStimulus.resolveView(node.raw, null, 0, st.direction));
             }
+            // Пауза застала «ожидание» (перед показом / после шага / у особого узла) —
+            // продолжаем отложенное действие.
+            if (st.phase === PHASE.WAIT && !pending && waitFn) {
+                var f = waitFn;
+                waitFn = null;
+                if (waitMs > 0) {
+                    schedule(function () {
+                        if (f) f();
+                    }, waitMs);
+                } else if (f) {
+                    f();
+                }
+            }
             emit('resumed', { phase: st.phase });
+            return true;
+        }
+
+        // Особый узел отыгран хостом (сравнение / чтение / ЖС) — идём дальше по связи.
+        function specialDone(outcome) {
+            if (st.phase === PHASE.DONE || st.phase === PHASE.IDLE || !node || !node.special) return false;
+            emit('special-finished', { nodeId: st.nodeId, type: node.type, outcome: outcome || null });
+            if (st.phase === PHASE.DONE) return true;
+            if (program.kind !== 'graph') {
+                finish('series-finished');
+                return true;
+            }
+            var link = findLink(st.nodeId, null);
+            if (link) {
+                goWait(function () {
+                    startNode(link.to);
+                }, 0);
+                return true;
+            }
+            finish('end-of-graph');
+            return true;
+        }
+
+        // Прервать показ без записи результата (камера: лицо потеряно, отклонение).
+        // Таймеры/анимация снимаются, стимул скрывается; продолжение — replay().
+        function hold() {
+            if (st.phase === PHASE.IDLE || st.phase === PHASE.PAUSED || st.phase === PHASE.DONE) return false;
+            unschedule();
+            cancelRaf();
+            anim = null;
+            step = null;
+            waitFn = null;
+            waitMs = 0;
+            if (host.hide) host.hide();
+            st.phase = PHASE.WAIT;
+            emit('held', { nodeId: st.nodeId });
+            return true;
+        }
+
+        // Переиграть текущий шаг с начала (после hold() или возврата с камеры).
+        function replay() {
+            if (st.phase === PHASE.IDLE || st.phase === PHASE.PAUSED || st.phase === PHASE.DONE) return false;
+            if (!node || node.special) return false;
+            unschedule();
+            cancelRaf();
+            anim = null;
+            step = null;
+            waitFn = null;
+            waitMs = 0;
+            st.phase = PHASE.WAIT;
+            playStep();
             return true;
         }
 
@@ -437,6 +649,8 @@
             anim = null;
             step = null;
             paused = null;
+            waitFn = null;
+            waitMs = 0;
             node = null;
             st.phase = PHASE.DONE;
             emit('stopped', {});
@@ -449,8 +663,13 @@
                 nodeId: st.nodeId,
                 seriesStep: st.seriesStep,
                 seriesSize: node ? node.seriesSize : null,
+                seriesIndex: st.seriesIndex,
+                seriesTotal: node ? node.seriesTotal : null,
+                seriesCorrect: st.seriesCorrect,
+                seriesNoAnswer: st.seriesNoAnswer,
                 direction: st.direction,
                 lastDirection: st.lastDirection,
+                special: node ? !!node.special : false,
                 kind: program.kind
             };
         }
@@ -463,6 +682,9 @@
             pause: pause,
             resume: resume,
             answer: answer,
+            hold: hold,
+            replay: replay,
+            specialDone: specialDone,
             getState: getState
         };
         return engine;

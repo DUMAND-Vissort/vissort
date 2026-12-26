@@ -61,6 +61,8 @@
 ### 5. Прочее
 - `autocomplete="email"` / `autocomplete="current-password"` на полях входа (`admin.html`, `clinic.html`) — `9bea25f`.
 - `docs/ARCHITECTURE.md` — карта модулей, потоков и состояния (`af6f0f9`).
+- `admin.html`: убран **лишний открывающий `<script>`** (строка 3068, регресс коммита `0665ebc6` от 23.12.2026 — при удалении инлайнового блока про блокировку цветов ЖС остался висеть его `<script>`). Из-за него инлайновый блок «Принудительная привязка кнопок (если init() в app.js падает)» не исполнялся: браузер получал `<script>` внутри скрипта → `Uncaught SyntaxError: Unexpected token '<'` на проде в `admin.html:3070`. Найдено проверкой прода (`https://vissort.com/admin.html` в Chromium): после правки локально ошибок страницы нет, `window.__vissort_zoom` выставляется; e2e `editor` (10 passed, 1 skip), `contrast`, `inspector-playback` (6 passed) — зелёные. На прод уедет с ближайшим деплоем `main`.
+- `eslint.config.js`: в `globals` добавлен `VLog` (логгер `vissort-logger.js` пишет в `window.VLog`, а в конфиге его не было) — `no-undef` давал **177 ошибок** `'VLog' is not defined` по всему репо, в том числе 15 в файлах шага 3. Было 4501 проблем (3385 ошибок), стало 4324 (3208 ошибок); предупреждения (1116) не менялись. Формат Prettier по-прежнему не навязан: `npx prettier --check` ругается на весь репозиторий, поэтому отформатирован только новый `tests/node/graph.test.mjs`.
 
 ### 6. `app-player.js` → `player-engine.js` (v11, 23.12.2026)
 - ▶ в админке теперь идёт через универсальный движок: `admin.html` грузит `vissort-stimulus.js` + `player-engine.js` перед `app-player.js`. Программа — `{nodes, connections, startId}` из `AppState` (`startId` — первый узел с `isStart && isActive`, как в v10).
@@ -81,9 +83,23 @@
 - Пауза по морганию: у `.modal` в `admin.html` `z-index: 1500`, а оверлей плеера — 9999, поэтому `#pause-modal` на время паузы поднимается над оверлеем (`showPauseModal()` → `zIndex = 10003`, `hidePauseModal()` возвращает пусто).
 - Приёмка: `inspector-playback` (6 тестов: + «⏸ ставит на паузу и возвращает тот же кадр, ⏹ закрывает плеер», + «пауза по морганию: модалка #pause-modal, «Продолжить» и «Выход»»), `clinic` (переписан тест «Space = пауза в превью» → «▶ запускает плеер редактора: пауза и стоп на оверлее»), `dyn-colors`, `dyn-toggle`, `editor` (+ тест про `init()`), `contrast`, полный e2e, `npm run test:node` (27).
 
-### 8. Не менялось, работает как раньше
+### 8. `player-graph.js` → `player-engine.js` (шаг 3 миграции, 23.12.2026)
+- `player.html` / `user.html` подключают `vissort-stimulus.js` + `player-engine.js` **перед** `player-graph.js` (как `admin.html`/`clinic.html` — в §6/§7).
+- `player-graph.js` — теперь **хост** над движком: `buildEngineProgram()` собирает программу `{nodes, connections, startId}` из `PS.gNodes`/`PS.gConnections`, `compileNode()` переносит узел в `normalizeNode`-совместимый вид, id в движке — `g<индекс>`. Хост даёт `schedule/cancel/raf/random/metrics/canShow/voice/save/render/hide` и слушает события движка (`stimulus` / `step-finished` / `series-finished` / `session-finished` / `stopped`) — по ним пишутся прежние `PS.*` (`seriesStep`, `completedSeries`, `seriesCorrect/Incorrect/NoAnswer`, `lastResponse`, `gCurrentNodeId`, `graphActive`) и логи, поэтому оверлей, камера и `player-camera`/`player-distance` работают без правок.
+- `inheritFromConnection()` применяет унаследованные от связи размер/скорость **на каждое появление узла в очереди** (в легаси это делал `playGraphStimulus` при каждом заходе).
+- Особые узлы (`COMPARE`, `READING`, `DYNAMIC`) движок не играет: он встаёт в `PHASE.WAIT` и ждёт `specialDone(outcome)`. Играет модуль — `playGraphCompare` / `playGraphReading` / `playDynamicStimulus` — на собственных таймерах `_specialTimers`, которые снимают `holdShow()` и `stop()`.
+- Пауза / продолжение / стоп: `player-session.js` зовёт `PlayerGraph.pause()/resume()/stop()` (раньше `resumeTraining()` само переигрывало узел с нуля, а на `READING` не делало ничего; `togglePause()` движок не ставило). `stopPlayer()` зовёт `PlayerGraph.stop()` всегда — при отсутствии движка это no-op.
+- Камера / дистанция (`player-invalid-detection.js`): `_abortCurrentStimulus` → `PlayerGraph.holdShow()` (движок снимает таймер шага **без** записи результата), `_resumeAfterStable` → `PlayerGraph.replay()` (переигрывает текущий шаг: стимул, раунд сравнения, анимацию ЖС). Если движка нет — прежний путь через `_callbacks.onPlayGraphCompareRound` / `onPlayGraphStimulus`.
+- `player-runtime.js`: обёртки ответа на сравнение (`handleGraphCompareAnswer` / `processGraphCompareAnswer` / `finishGraphCompareSeries`) удалены (−117 строк) — логика (проверка «невалидного» ответа, свои таймеры раундов, `compareMode`) живёт в `PlayerGraph`, куда они и делегируют.
+- `vissort-stimulus.js`: `viewFromNode` переносит поля круглого стимула (`singleCircleEnabled` + `circle*`) в вид — `getCircleStimulusSVG` читает их из вида, кольца снова рисуются (и в плеере пациента, и в плеере редактора).
+- Движок (`player-engine.js`) получил: `PHASE.WAIT`, счётчики серии, «особые» узлы + `specialDone()`, `hold()` / `replay()`, `retryOnTimeout` / «нет ответов», хост-колбэки `canShow()` / `retryMs()` / `delay1` / `delay2Ms` / `seriesTotal`.
+- ⚠️ Поведенческое отличие: `resume()` на узле `READING` **перезапускает чтение с начала** (легаси на resume не делал ничего). Шаг `playGraphReading()` перед запуском снимает просроченный `PS._readingTimerId`, иначе после паузы текст закрывался старым таймером.
+- Тесты: `tests/node/graph.test.mjs` (12 тестов) — серии узла, переход по связи, конец графа, счётчики неверных ответов, повтор по «Задержке 2», серия без ответов → пауза + resume с того же места, узлы `COMPARE` и `READING`, пауза на `READING`/`COMPARE` и возврат (перезапуск), `holdShow`/`replay`, `canShow` (показ ждёт стабилизации), пауза снимает таймер показа и `resume` доигрывает остаток окна, невалидный ответ не закрывает шаг. Стенд — реальные `vissort-core` / `vissort-stimulus` / `player-engine` + заглушки `PlayerState`, `PlayerReadingMode`, `PlayerGraph.setCallbacks`. `npm run test:node` — **39 тестов**.
+- Приёмка: `node --check` по всем правленым файлам, `npm run test:node`, e2e (`inspector-playback`, `clinic`, `dyn-colors`, `dyn-toggle`, `editor`, `contrast`) — плеер редактора не затронут (общие только движок и `vissort-stimulus.viewFromNode`).
+
+### 9. Не менялось, работает как раньше
 - Граф (`app-editor.js`): узлы, связи, ветвление по `outcome`, автоимена, уникальность имён.
-- Плеер пациента (`player-graph.js`) — ещё не на движке (следующий шаг миграции).
+- Плеер пациента (`player-graph.js`) — с §8 хост над `player-engine.js`; поведение графа (серии, ветвление по `outcome`, отложенная пауза «без ответов», чтение, сравнение) сохранено.
 - Стенд Габора (`gabor-test.html`): SF, ориентация, контраст, σ, γ, дрейф, изолюминантность, кольцевой фланкер.
 
 ---
@@ -102,7 +118,8 @@
 10. **Три палитры для одного D (исправлено).** Диоптрия — оптическая сила, а не «затухание контраста»: D привязано к длине волны (продольная хроматическая аберрация, LCA). Раньше цвета жили в трёх местах: `colorTable` в ядре («радуга»), жёсткая таблица в `app-generator.js` и её копия в `player-reading.js`; плюс была попытка (коммит `9cb48b4`) вообще убрать `colorTable` из плеера и красить ЖС цветами узла — тогда «2.0 D = синий» потерялось. Теперь единственный источник — `VissortCore.PHYSIO_SCALE` (редуцированный глаз Emsley + дисперсия Коши, калибровка CDR(670→400 нм) = 2.4 дптр): **0.0 D = 670 нм (красный), 2.0 D = 423 нм (сине-фиолетовый)**. Не заводить локальных копий палитры (исключение — автономный `sandbox.html`/`sandbox.js`, он не грузит ядро), не возвращать «дефокус-затухание» и не подменять оттенок цветом узла при активном ЖС. Белый и чёрный — вне шкалы, живут токенами `'white'`/`'black'` (без диоптрий). Регрессия — `tests/dyn-colors.spec.js` (14 кейсов).
 11. **Оверлей плеера перекрывает шапку.** `#stim-display` при ▶ становится `position: fixed; 100vw×100vh; z-index: 9999`, поэтому кнопки шапки (`#btn-player-pause` / `#btn-player-stop`) из плеера не нажать — они так и остаются `disabled`. Управление плеером живёт **на оверлее**: `#my-player-controls` (`#btn-pause-player` / `#btn-stop-player`) + «✕ Выйти в редактор» (`z-index` 10001–10002). Не «включать» кнопки шапки, не поднимать `header` над оверлеем.
 12. **`AppPlayer` стартует только с узла `isStart && isActive`** (`app-player.js`). В клинике сгенерированный протокол (`clinic.js`) — узел без галочки «старт»; ▶ ничего не запустит, пока её не поставить (чекбокс `.start-checkbox` на узле). В админке то же правило — это ожидаемое поведение, не баг.
-13. **Удаляешь файл — ищи, кто на него ссылался из `init()`.** `init()` обёрнут в `try/catch` и только пишет `[app] init() failed` в консоль: один `ReferenceError` в середине тихо снимает все привязки ниже (сохранение, камера, модалка паузы, авторизация). Так было при удалении `app-player-preview.js` (`finishReadingNode`). Тест `editor.spec.js` «init() проходит без ошибок» ловит это в e2e; вживую — искать в консоли `[app] init() failed`.
+13. **Удаляешь инлайновый `<script>` в HTML — удаляй и его теги.** В `admin.html` после удаления блока про блокировку цветов ЖС (`0665ebc6`, 23.12.2026) остался висеть пустой открывающий `<script>` (строка 3068) перед следующим блоком — браузер читал `<script>` как **текст скрипта** и валил весь инлайновый блок «Принудительная привязка кнопок»: `Uncaught SyntaxError: Unexpected token '<'` (`admin.html:3070`). Живёт на проде (релиз `c71184c`) до ближайшего деплоя; нашлось только проверкой страницы в браузере (Playwright ловит `pageerror`, e2e — нет). Правило: после правки HTML, где есть инлайновые скрипты, открыть страницу и посмотреть консоль; или `grep -n '^<script>$' admin.html` — на два подряд идущих открывающих тега сразу видно.
+14. **Удаляешь файл — ищи, кто на него ссылался из `init()`.** `init()` обёрнут в `try/catch` и только пишет `[app] init() failed` в консоль: один `ReferenceError` в середине тихо снимает все привязки ниже (сохранение, камера, модалка паузы, авторизация). Так было при удалении `app-player-preview.js` (`finishReadingNode`). Тест `editor.spec.js` «init() проходит без ошибок» ловит это в e2e; вживую — искать в консоли `[app] init() failed`.
 
 
 ---
@@ -123,7 +140,7 @@
 
 ### П3. Плеер редактора — периферия и кольца
 - [ ] Периферийные точки: `buildPeripheralDots` реализован в `player-animation.js`/`app-utils.js`, но в плеере редактора вызова нет (там только `dfPeriBlur`, теперь в хосте `app-player.js`); превью-плеер, который их звал, удалён. Добавлять в хост/движок.
-- [ ] Кольца (`node.singleCircleEnabled`): `getStimulusSVG` их рисует, но `vissort-stimulus.viewFromNode` это поле не переносит в вид — в плеере редактора (v11/v12) рисуется буква E, как и в v10.
+- [x] Кольца (`node.singleCircleEnabled`): `viewFromNode` теперь переносит поля круга (`singleCircleEnabled` + `circle*`) в вид, `getCircleStimulusSVG` читает их из вида — кольца рисуются и в плеере пациента, и в плеере редактора (23.12.2026, §8).
 - [ ] `READING`/`COMPARE` в плеере редактора не проигрываются (движок знает только стимул). Если понадобится — поднимать из `git show 6ca55c9:app-player-preview.js` (там были `playReadingNode` и сравнение) или учить движок новым типам узлов.
 
 ### П4. Габор в основном редакторе — НЕ СДЕЛАН
@@ -138,7 +155,7 @@
 - [x] precache дозаполнен (`cc4efd0`): добавлены `player-core.js`, `app-stimulus-editor.js`, `vissort-logger.js`, `vissort-dialog.js`, `tracker.js` — их грузят страницы, но в кэш они не попадали (админка/плеер ломались офлайн). Итого 71 позиция.
 - [x] `Neyroikonika.pdf` (10 МБ) убран из индекса и внесён в `.gitignore` (`cc4efd0`): на прод не уехал (404), локальная копия на диске осталась. В истории ветки `feature/branching-wip` блоб остался — если репозиторий публичный и это важно, потребуется переписать историю ветки.
 - [x] Ветка `feature/branching-wip` влита в `main` (`c71184c`, `--no-ff`), Pages задеплоил, прод проверен (см. блок в шапке).
-- [ ] Шаг 3 (не сделан, следующий): `player-graph.js` на движок — плеер пациента `player.html`/`user.html` пока на старом коде; на прод это не влияет.
+- [x] Шаг 3 (сделан 23.12.2026, см. §8): `player-graph.js` переведён на `player-engine.js` — плеер пациента `player.html`/`user.html` теперь хост над движком; Node-тесты `tests/node/graph.test.mjs` (12).
 
 ---
 

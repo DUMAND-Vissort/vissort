@@ -38,6 +38,21 @@
         return (c && c.DIR) || DIR_FALLBACK;
     }
 
+    // Поля круглого стимула (getCircleStimulusSVG читает их из узла).
+    var CIRCLE_FIELDS = [
+        'circleInnerEnabled',
+        'circleOuterEnabled',
+        'circleInnerRadiusPct',
+        'circleInnerColor1',
+        'circleInnerColor2',
+        'circleInnerMidEnabled',
+        'circleInnerColor3',
+        'circleOuterColor1',
+        'circleOuterColor2',
+        'circleOuterMidEnabled',
+        'circleOuterColor3'
+    ];
+
     // ==================== ЧИСЛА ====================
     // Число из входа (как в playDynamicStimulus): не число → def.
     function num(v, def) {
@@ -172,7 +187,7 @@
         var n = node || {};
         var params = n.params || {};
         var dir = DIR();
-        return {
+        var view = {
             stimType: n.stimType || params.type || 'LETTER_E',
             stimDirection: n.stimDirection || n.stimDirectionFixed || dir.up,
             stimR: n.stimR != null ? n.stimR : 255,
@@ -185,6 +200,16 @@
             bgBrightness: clampBright(n.bgBrightness != null ? n.bgBrightness : 100),
             stimSizeScale: n.stimSizeScale != null ? n.stimSizeScale : 100
         };
+        // Круглый стимул: getStimulusSVG/getCircleStimulusSVG читают поля круга
+        // прямо из узла — переносим их в вид, чтобы рисование было одним путём.
+        if (n.singleCircleEnabled === true || params.singleCircleEnabled === true) {
+            view.singleCircleEnabled = true;
+            CIRCLE_FIELDS.forEach(function (k) {
+                if (n[k] != null) view[k] = n[k];
+                else if (params[k] != null) view[k] = params[k];
+            });
+        }
+        return view;
     }
 
     // Вид стимула в момент t кадра ЖС (frame == null → чистая статика узла).

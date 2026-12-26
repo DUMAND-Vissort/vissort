@@ -391,128 +391,16 @@ function playGraphCompare(node) {
 function playGraphCompareRound(node) {
     return window.PlayerGraph.playGraphCompareRound(node);
 }
+// Ответ на сравнение и продвижение раундов ведёт PlayerGraph
+// (там же проверка «невалидного» ответа и свои таймеры раундов).
 function handleGraphCompareAnswer(answer) {
-    if (!PlayerState.responsePhaseActive) return;
-    if (PlayerState._answerBlocked) return; // Блокировка ответов при заморозке
-    // Проверка отклонения перед ответом
-    var _inv32 = window._isAnswerInvalid ? window._isAnswerInvalid() : null;
-    if (_inv32) {
-        PlayerState.lastResponse = {
-            answered: true,
-            isCorrect: false,
-            reactionTimeMs: Math.max(
-                0,
-                performance.now() - (PlayerState.responseStartTime || performance.now())
-            ),
-            invalidReason: _inv32
-        };
-        if (window._logAnswer)
-            window._logAnswer({
-                rt: PlayerState.lastResponse.reactionTimeMs,
-                valid: false,
-                correct: false,
-                reason: PlayerState.lastResponse.invalidReason || 'unknown'
-            });
-        PlayerState.responsePhaseActive = false;
-        if (window._markAnswerInvalid) window._markAnswerInvalid(_inv32);
-        if (window.Voice) window.Voice.sayKey('wrong', { cancel: true });
-        document.body.style.background = '#78350f';
-        setTimeout(function () {
-            document.body.style.background = '#0b0b0f';
-        }, 300);
-        return;
-    }
-
-    const ok = answer === PlayerState.currentCompareAnswer;
-
-    // Очистка таймера и DOM сразу после ответа
-    if (PlayerState.currentShowTimer) {
-        clearTimeout(PlayerState.currentShowTimer);
-        PlayerState.currentShowTimer = null;
-    }
-    if (PlayerState.phaseTimers && PlayerState.phaseTimers.length) {
-        PlayerState.phaseTimers.forEach(function (t) {
-            clearTimeout(t);
-        });
-        PlayerState.phaseTimers = [];
-    }
-    try {
-        var _el34 = document.getElementById('stim');
-        if (_el34) _el34.innerHTML = '';
-    } catch (e) {}
-    try {
-        var _ar34 = document.getElementById('stim-display');
-        if (_ar34) _ar34.style.backgroundColor = '';
-    } catch (e) {}
-    try {
-        stopSingleStimAnimation();
-    } catch (e) {}
-    try {
-        stopSingleBgAnimation();
-    } catch (e) {}
-    try {
-        stopCircleAnimation();
-    } catch (e) {}
-    try {
-        stopPeripheralAnimation();
-    } catch (e) {}
-    try {
-        stopBlinkAnimation();
-    } catch (e) {}
-    PlayerState.lastResponse = {
-        answered: true,
-        isCorrect: ok,
-        reactionTimeMs: Math.max(0, performance.now() - (PlayerState.responseStartTime || performance.now()))
-    };
-    if (window._logAnswer)
-        window._logAnswer({
-            rt: PlayerState.lastResponse.reactionTimeMs,
-            valid: true,
-            correct: ok,
-            direction:
-                typeof direction !== 'undefined'
-                    ? direction
-                    : typeof dir !== 'undefined'
-                      ? dir
-                      : typeof answer !== 'undefined'
-                        ? String(answer)
-                        : null
-        });
-    PlayerState.responsePhaseActive = false;
-    if (window.Voice) window.Voice.sayKey(ok ? 'correct' : 'wrong', { cancel: true });
-    document.body.style.background = ok ? '#0a3d1a' : '#3d0a0a';
-    setTimeout(() => {
-        document.body.style.background = '#0b0b0f';
-    }, 200);
-    processGraphCompareAnswer(ok);
+    return window.PlayerGraph.handleGraphCompareAnswer(answer);
 }
 
 function processGraphCompareAnswer(isCorrect) {
-    if (isCorrect) PlayerState.seriesCorrect++;
-    else PlayerState.seriesIncorrect++;
-    PlayerState.seriesStep++;
-    updateCounters();
-    saveResult(
-        PlayerState.gCurrentNodeId || 'graph_compare',
-        PlayerState.lastResponse.reactionTimeMs,
-        isCorrect
-    );
-    const node = gGetNode(PlayerState.gCurrentNodeId);
-    if (!node) {
-        PlayerState.gIndex++;
-        playNextGraphNode();
-        return;
-    }
-    if (PlayerState.seriesStep >= (node.seriesSize || 6)) {
-        finishGraphCompareSeries(node);
-        return;
-    }
-    PlayerState.phaseTimers.push(
-        setTimeout(() => {
-            if (PlayerState.playerRunning && !PlayerState.isPaused) playGraphCompareRound(node);
-        }, node.delay2 || 1000)
-    );
+    return window.PlayerGraph.processGraphCompareAnswer(isCorrect);
 }
+
 
 function finishGraphCompareSeries(node) {
     return window.PlayerGraph.finishGraphCompareSeries(node);

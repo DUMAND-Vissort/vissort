@@ -45,6 +45,8 @@
         var rb = _el('response-buttons');
         if (rb) rb.style.display = 'none';
         PS.isPaused = true;
+        // Граф: движок снимает свой таймер и запоминает, где остановился.
+        if (PS.graphActive && global.PlayerGraph && global.PlayerGraph.pause) global.PlayerGraph.pause();
         var bp = _el('btn-player-pause');
         if (bp) bp.disabled = true;
         if (global.PlayerOverlay && global.PlayerOverlay.showPause) global.PlayerOverlay.showPause();
@@ -58,14 +60,8 @@
         var bp = _el('btn-player-pause');
         if (bp) bp.disabled = false;
         if (PS.graphActive) {
-            var node = global.PlayerGraph.gGetNode(PS.gCurrentNodeId);
-            if (node) {
-                if (node.nodeType === 'COMPARE') global.PlayerGraph.playGraphCompareRound(node);
-                else if (node.nodeType === 'READING') { /* ничего */ }
-                else global.PlayerGraph.playGraphStimulus(node);
-                return;
-            }
-            global.PlayerGraph.playNextGraphNode();
+            // Граф: движок продолжает с места паузы и сам перерисовывает стимул.
+            if (global.PlayerGraph && global.PlayerGraph.resume) global.PlayerGraph.resume();
             return;
         }
         var p = (PS.userScenario && PS.userScenario.params) || {};
@@ -79,6 +75,7 @@
         if (!PS.playerRunning) return;
         if (PS.isPaused) { resumeTraining(); return; }
         PS.isPaused = true;
+        if (PS.graphActive && global.PlayerGraph && global.PlayerGraph.pause) global.PlayerGraph.pause();
         PS.phaseTimers.forEach(function (t) { clearTimeout(t); });
         PS.phaseTimers = [];
         if (PS.currentShowTimer) clearTimeout(PS.currentShowTimer);
@@ -96,6 +93,8 @@
     // ==================== Stop ====================
     function stopPlayer() {
         var PS = _PS();
+        // Граф: движок снимает свои таймеры и прячет стимул.
+        if (global.PlayerGraph && global.PlayerGraph.stop) global.PlayerGraph.stop();
         PS.phaseTimers.forEach(function (t) { clearTimeout(t); });
         PS.phaseTimers = [];
         if (PS.currentShowTimer) clearTimeout(PS.currentShowTimer);
