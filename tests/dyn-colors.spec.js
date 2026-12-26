@@ -271,45 +271,86 @@ test.describe('ЖС — цвета по шкале диоптрий (LCA: 0 D = 
         expect(swatches.bg).toBe(rgbStr(table[20]));
     });
 
-    test('цвета старт/конец доступны всегда: «Динамика» блокирует только исполнительные поля конца', async ({ page }) => {
-        // Поля старта доступны без включённой динамики (раньше блок был скрыт целиком),
-        // а списки цветов старт/конец — всегда: их можно задать заранее.
+    test('«Динамика» управляет только конечным кадром: без неё доступны старт, тайминги, шаг и режим', async ({ page }) => {
+        // Снятая «Динамика» = статичный показ стартовых значений: доступны ВСЕ поля
+        // старта, тайминги кадра, шаг (D) и режим («Плавно»/«Скачками») — их задают
+        // заранее. Блок «… конец» (цвет/D, масштаб, яркость стимула и фона) скрыт и
+        // добавляется только при включённой «Динамике».
         const before = await page.evaluate(() => {
             const q = (id) => document.getElementById(id);
+            const shown = (id) => q(id).offsetParent !== null;
             return {
                 startDisabled: q('dyn-stim-start').disabled,
-                endDisabled: q('dyn-stim-end').disabled,
-                bgEndDisabled: q('dyn-bg-end').disabled,
                 sizeDisabled: q('dyn-stim-size-start').disabled,
                 brightDisabled: q('dyn-stim-bright-start').disabled,
-                sizeEndDisabled: q('dyn-stim-size-end').disabled,
-                brightEndDisabled: q('dyn-stim-bright-end').disabled,
-                stepDisabled: q('dyn-step').disabled
+                bgDisabled: q('dyn-bg-start').disabled,
+                bgBrightDisabled: q('dyn-bg-bright-start').disabled,
+                delay1Disabled: q('dyn-delay1').disabled,
+                durationDisabled: q('dyn-duration').disabled,
+                responseDisabled: q('dyn-response').disabled,
+                delay2Disabled: q('dyn-delay2').disabled,
+                stepDisabled: q('dyn-step').disabled,
+                modeDisabled: q('dyn-mode').disabled,
+                mode: q('dyn-mode').value,
+                endBlockShown: shown('dyn-end-block'),
+                endStimShown: shown('dyn-stim-end'),
+                endBlockDisplay: q('dyn-end-block').style.display
             };
         });
-        expect(before.startDisabled).toBe(false);
-        expect(before.sizeDisabled).toBe(false);
-        expect(before.brightDisabled).toBe(false);
-        // Цвета не зависят от режима динамики
-        expect(before.endDisabled).toBe(false);
-        expect(before.bgEndDisabled).toBe(false);
-        expect(before.sizeEndDisabled).toBe(true);
-        expect(before.brightEndDisabled).toBe(true);
-        expect(before.stepDisabled).toBe(true);
+        expect(before).toEqual({
+            startDisabled: false,
+            sizeDisabled: false,
+            brightDisabled: false,
+            bgDisabled: false,
+            bgBrightDisabled: false,
+            delay1Disabled: false,
+            durationDisabled: false,
+            responseDisabled: false,
+            delay2Disabled: false,
+            stepDisabled: false,
+            modeDisabled: false,
+            mode: 'smooth',
+            endBlockShown: false,
+            endStimShown: false,
+            endBlockDisplay: 'none'
+        });
 
         await page.check('#dyn-enabled');
         await page.waitForTimeout(150);
 
-        const after = await page.evaluate(() => ({
-            endDisabled: document.getElementById('dyn-stim-end').disabled,
-            sizeEndDisabled: document.getElementById('dyn-stim-size-end').disabled,
-            stepDisabled: document.getElementById('dyn-step').disabled,
+        const after = await page.evaluate(() => {
+            const q = (id) => document.getElementById(id);
+            return {
+                endBlockShown: q('dyn-end-block').offsetParent !== null,
+                endDisabled: q('dyn-stim-end').disabled,
+                bgEndDisabled: q('dyn-bg-end').disabled,
+                sizeEndDisabled: q('dyn-stim-size-end').disabled,
+                brightEndDisabled: q('dyn-stim-bright-end').disabled,
+                bgBrightEndDisabled: q('dyn-bg-bright-end').disabled,
+                hint: q('dyn-mode-hint').textContent
+            };
+        });
+        expect(after).toEqual({
+            endBlockShown: true,
+            endDisabled: false,
+            bgEndDisabled: false,
+            sizeEndDisabled: false,
+            brightEndDisabled: false,
+            bgBrightEndDisabled: false,
+            hint: 'Анимация включена: старт → конец'
+        });
+
+        // Сняли галочку — конечный кадр снова скрыт, остальное по-прежнему доступно
+        await page.uncheck('#dyn-enabled');
+        await page.waitForTimeout(150);
+        const off = await page.evaluate(() => ({
+            endBlockShown: document.getElementById('dyn-end-block').offsetParent !== null,
+            modeDisabled: document.getElementById('dyn-mode').disabled,
             hint: document.getElementById('dyn-mode-hint').textContent
         }));
-        expect(after.endDisabled).toBe(false);
-        expect(after.sizeEndDisabled).toBe(false);
-        expect(after.stepDisabled).toBe(false);
-        expect(after.hint).toContain('Анимация');
+        expect(off.endBlockShown).toBe(false);
+        expect(off.modeDisabled).toBe(false);
+        expect(off.hint).toContain('Статичный показ');
     });
 
     test('без «Динамики» плеер показывает старт, а не конечное значение', async ({ page }) => {
@@ -413,7 +454,7 @@ test.describe('ЖС — цвета по шкале диоптрий (LCA: 0 D = 
         expect(shown.bg).toBe('rgb(0,0,0)');
     });
 
-    test('тайминги кадра: поля в секции ЖС, значения уходят в lifecycle', async ({ page }) => {
+    test('тайминги кадра: поля в секции ЖС доступны всегда, значения уходят в lifecycle', async ({ page }) => {
         const before = await page.evaluate(() => ({
             delay1: document.getElementById('dyn-delay1').value,
             duration: document.getElementById('dyn-duration').value,
@@ -421,8 +462,20 @@ test.describe('ЖС — цвета по шкале диоптрий (LCA: 0 D = 
             delay2: document.getElementById('dyn-delay2').value,
             disabled: document.getElementById('dyn-delay1').disabled
         }));
-        // Без «Динамики» тайминги видны, но заблокированы
-        expect(before).toEqual({ delay1: '0', duration: '5', response: '0', delay2: '0', disabled: true });
+        // Без «Динамики» тайминги видны и доступны — их задают заранее
+        expect(before).toEqual({ delay1: '0', duration: '5', response: '0', delay2: '0', disabled: false });
+
+        // Заданные без «Динамики» значения сохраняются в кадр
+        await setFields(page, { 'dyn-delay1': 0.7, 'dyn-duration': 3 });
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+        const preset = await page.evaluate(() => {
+            const st = window.AppState;
+            const n = st.nodes.find((x) => x.id === st.activeNodeId) || st.nodes[0];
+            return n.params?.stimulusDynamic?.frames?.[0]?.lifecycle;
+        });
+        expect(preset.delay1).toBe(0.7);
+        expect(preset.duration).toBe(3);
 
         await page.check('#dyn-enabled');
         await setFields(page, {

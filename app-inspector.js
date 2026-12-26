@@ -110,11 +110,13 @@
     // ЕДИНСТВЕННОЕ место, где задаётся внешний вид стимула. Отдельного блока
     // «🎨 Цвета и яркость» больше нет: он дублировал эти же параметры и спорил с ЖС.
     //
-    // Галочка «Динамика» (id="dyn-enabled"):
+    // Галочка «Динамика» (id="dyn-enabled") управляет ТОЛЬКО конечным кадром:
     //   • снята  — на экране статично показаны СТАРТОВЫЕ значения (цвет/D, яркость %,
-    //              масштаб %); анимационные поля и тайминги заблокированы;
-    //   • стоит  — стартовые значения анимируются к конечным (тайминги кадра,
-    //              шаг D + режим), ровно как раньше работал включённый «живой стимул».
+    //              масштаб %); тайминги кадра, шаг D и режим остаются доступными
+    //              (их задают заранее — они вступают в силу при включении анимации),
+    //              а блок «… конец» (цвет/D, масштаб, яркость стимула и фона) скрыт;
+    //   • стоит  — блок «… конец» добавляется, и стартовые значения анимируются
+    //              к конечным (тайминги кадра, шаг D + режим), как работал ЖС.
     // «Применить» всегда пишет node.stimR/G/B, яркости и stimSizeScale из стартовых
     // значений — поэтому статический путь плеера/графа/генератора видит тот же вид.
     // «D» в кадре может быть числом (шаг шкалы 0…2) или строковым токеном
@@ -253,7 +255,6 @@
             const n = parseFloat(v);
             return Number.isFinite(n) && n >= 0 ? n : def;
         };
-        const dis = active ? '' : 'disabled';
         return `<div class="panel-section" style="background:#1a0a2a;border-color:#8b5cf6;">
         <h3 style="color:#fde047;border-color:#eab308;">🎨 Цвет, яркость и динамика</h3>
         <div style="font-size:11px;color:#9ca3af;margin-bottom:6px;"><b>⚪ Белый</b> и <b>⚫ Чёрный</b> — первые в списке и не привязаны к диоптриям; дальше шкала LCA: <b>0.0 D = красный (≈670 нм)</b> … <b>2.0 D = сине-фиолетовый (≈423 нм)</b>. <b>«Динамика» снята</b> — статично показаны стартовые значения; <b>включена</b> — они анимируются к конечным. Одинаковый D у стимула и фона = стимул не виден (различие — яркостью/масштабом).</div>
@@ -270,24 +271,27 @@
             <div style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8;margin-top:-4px;"><span>−100</span><span id="inp-contrast-val">${c}</span><span>+100</span></div>
             <label>Базовая яркость (%)</label><input type="number" id="inp-base-brightness" value="${base}" min="0" max="100" step="1">
             <div id="inp-contrast-hint" style="font-size:10px;color:#fde047;margin-top:4px;">Стимул ${sb}% · Фон ${bb}%${sb === bb ? ' · изолюминантно' : ''}</div>
-            <div id="dyn-anim" style="margin-top:8px;border-top:1px dashed #8b5cf6;padding-top:6px;opacity:${active ? '1' : '0.5'};">
-                <div style="font-size:10px;color:#a78bfa;margin-bottom:4px;">Анимация (работает при включённой «Динамике»; цвета можно задать заранее)</div>
+            <div id="dyn-anim" style="margin-top:8px;border-top:1px dashed #8b5cf6;padding-top:6px;">
+                <div style="font-size:10px;color:#a78bfa;margin-bottom:4px;">Анимация (работает при включённой «Динамике»; тайминги, шаг и режим можно задать заранее)</div>
                 <div style="font-size:10px;color:#a78bfa;margin:4px 0;">Тайминги кадра (с)</div>
-                <label>Задержка 1 — пауза перед стартом</label><input type="number" id="dyn-delay1" value="${secs(lc.delay1, 0)}" min="0" step="0.1" ${dis}>
-                <label>Показ — длительность перехода</label><input type="number" id="dyn-duration" value="${secs(lc.duration, 5)}" min="0.1" step="0.1" ${dis}>
-                <label>Ожидание ответа</label><input type="number" id="dyn-response" value="${secs(lc.responseTime, 0)}" min="0" step="0.1" ${dis}>
-                <label>Задержка 2 — пауза после кадра</label><input type="number" id="dyn-delay2" value="${secs(lc.delay2, 0)}" min="0" step="0.1" ${dis}>
-                <label style="margin-top:6px;display:block;">Шаг (D)</label><select id="dyn-step" ${dis}>${stepSel}</select>
-                <label>Режим</label><select id="dyn-mode" ${dis}>
+                <label>Задержка 1 — пауза перед стартом</label><input type="number" id="dyn-delay1" value="${secs(lc.delay1, 0)}" min="0" step="0.1">
+                <label>Показ — длительность перехода</label><input type="number" id="dyn-duration" value="${secs(lc.duration, 5)}" min="0.1" step="0.1">
+                <label>Ожидание ответа</label><input type="number" id="dyn-response" value="${secs(lc.responseTime, 0)}" min="0" step="0.1">
+                <label>Задержка 2 — пауза после кадра</label><input type="number" id="dyn-delay2" value="${secs(lc.delay2, 0)}" min="0" step="0.1">
+                <label style="margin-top:6px;display:block;">Шаг (D)</label><select id="dyn-step">${stepSel}</select>
+                <label>Режим</label><select id="dyn-mode">
                     <option value="smooth" ${fr.mode !== 'jump' ? 'selected' : ''}>Плавно</option>
                     <option value="jump" ${fr.mode === 'jump' ? 'selected' : ''}>Скачками</option></select>
-                <label>Стимул: цвет / D конец ${dynSwatch('dyn-sw-stim-end', stim.endD ?? 2)}</label>${dynColorSelect('dyn-stim-end', stim.endD ?? 2)}
-                <label>Стимул: масштаб конец (%)</label><input type="number" id="dyn-stim-size-end" value="${stim.endSize ?? 100}" min="10" max="300" step="5" ${dis}>
-                <label>Стимул: яркость конец (%)</label><input type="number" id="dyn-stim-bright-end" value="${stim.endBright ?? 100}" min="0" max="100" step="1" ${dis}>
-                <label>Фон: цвет / D конец ${dynSwatch('dyn-sw-bg-end', bg.endD ?? 2)}</label>${dynColorSelect('dyn-bg-end', bg.endD ?? 2)}
-                <label>Фон: яркость конец (%)</label><input type="number" id="dyn-bg-bright-end" value="${bg.endBright ?? 100}" min="0" max="100" step="1" ${dis}>
+                <div id="dyn-end-block" style="display:${active ? 'block' : 'none'};margin-top:8px;border-top:1px dashed #8b5cf6;padding-top:6px;">
+                    <div style="font-size:10px;color:#a78bfa;margin-bottom:4px;">Конец перехода — добавляется при включённой «Динамике»</div>
+                    <label>Стимул: цвет / D конец ${dynSwatch('dyn-sw-stim-end', stim.endD ?? 2)}</label>${dynColorSelect('dyn-stim-end', stim.endD ?? 2)}
+                    <label>Стимул: масштаб конец (%)</label><input type="number" id="dyn-stim-size-end" value="${stim.endSize ?? 100}" min="10" max="300" step="5">
+                    <label>Стимул: яркость конец (%)</label><input type="number" id="dyn-stim-bright-end" value="${stim.endBright ?? 100}" min="0" max="100" step="1">
+                    <label>Фон: цвет / D конец ${dynSwatch('dyn-sw-bg-end', bg.endD ?? 2)}</label>${dynColorSelect('dyn-bg-end', bg.endD ?? 2)}
+                    <label>Фон: яркость конец (%)</label><input type="number" id="dyn-bg-bright-end" value="${bg.endBright ?? 100}" min="0" max="100" step="1">
+                </div>
             </div>
-            <div id="dyn-mode-hint" style="font-size:10px;color:#a78bfa;margin-top:6px;">${active ? 'Анимация включена: старт → конец' : 'Статичный показ стартовых значений'}</div>
+            <div id="dyn-mode-hint" style="font-size:10px;color:#a78bfa;margin-top:6px;">${active ? 'Анимация включена: старт → конец' : 'Статичный показ стартовых значений (конечные значения появятся при включённой «Динамике»)'}</div>
         </div></div>`;
     }
 
@@ -382,22 +386,20 @@
             const dynCb = document.getElementById('dyn-enabled');
             if (!dynCb) return;
             const animBox = document.getElementById('dyn-anim');
+            const endBlock = document.getElementById('dyn-end-block');
             const modeHint = document.getElementById('dyn-mode-hint');
-            // Цвета старт/конец НЕ блокируются «Динамикой»: их можно задать заранее,
-            // они вступают в силу при включении анимации. Блокируются только
-            // «исполнительные» поля конечного кадра (масштаб/яркость/тайминги/шаг/режим).
-            const endSel = '#dyn-stim-size-end, #dyn-stim-bright-end, #dyn-bg-bright-end, ' +
-                '#dyn-step, #dyn-mode, #dyn-delay1, #dyn-duration, #dyn-response, #dyn-delay2';
+            // «Динамика» управляет ТОЛЬКО конечным кадром: снятая галочка = статичный
+            // показ стартовых значений, блок «… конец» (цвет/D, масштаб, яркость
+            // стимула и фона) не показывается. Тайминги кадра, шаг и режим остаются
+            // доступными — их задают заранее, они вступают в силу при включении анимации.
             const updateLock = () => {
                 const isActive = dynCb.checked === true;
-                // Снятая «Динамика» = статичный показ стартовых значений:
-                // конечные значения, шаг и режим недоступны, но остаются видимыми.
-                inspectorEl.querySelectorAll(endSel).forEach((el) => { el.disabled = !isActive; });
-                if (animBox) animBox.style.opacity = isActive ? '1' : '0.5';
+                if (endBlock) endBlock.style.display = isActive ? 'block' : 'none';
+                if (animBox) animBox.style.opacity = '1';
                 if (modeHint) {
                     modeHint.textContent = isActive
                         ? 'Анимация включена: старт → конец'
-                        : 'Статичный показ стартовых значений';
+                        : 'Статичный показ стартовых значений (конечные значения появятся при включённой «Динамике»)';
                 }
             };
             dynCb.addEventListener('change', updateLock);
