@@ -108,6 +108,21 @@
         return active.resume();
     }
 
+    // Окно показа статического узла (мс): «Время показа» не короче анимаций узла —
+    // ровно как в v10 (`sd = node.duration || 1000`, затем максимум с длительностями
+    // цветовой/фоновой/круговой анимаций). ЖС сюда не попадает: там тайминги кадра.
+    function showWindowMs(node) {
+        let ms = node.duration || 1000;
+        if (node.singleStimDynamicEnabled) ms = Math.max(ms, node.singleStimDuration || 0);
+        if (node.singleBgDynamicEnabled) ms = Math.max(ms, node.singleBgDuration || 0);
+        if (node.singleCircleEnabled) {
+            const inner = node.circleInnerEnabled !== false ? node.circleInnerDuration || 0 : 0;
+            const outer = node.circleOuterEnabled !== false ? node.circleOuterDuration || 0 : 0;
+            ms = Math.max(ms, inner, outer);
+        }
+        return ms;
+    }
+
     function startPlayer() {
         const nodes = global.AppState?.nodes || [];
         const startNode = nodes.find(n => n.isStart && n.isActive);
@@ -262,12 +277,22 @@
             else startBlink(node);
         }
 
-        // v10 ждал ответ ровно `duration` секунд и поле `response` не читал
-        // (у узлов редактора оно в миллисекундах, по умолчанию 1000). Движок
-        // складывает «Показ + Ожидание ответа», поэтому здесь `response` обнуляем —
-        // поведение ▶ остаётся прежним. ЖС это не касается: там тайминги кадра
-        // свои (frame.lifecycle, секунды) и движок берёт их сам.
-        const programNodes = nodes.map(n => (n.response != null ? Object.assign({}, n, { response: 0 }) : n));
+        // Тайминги узлов редактора — в МИЛЛИСЕКУНДАХ (инспектор «Показ 1 с» → 1000,
+        // «Задержка 1/2» по 1000, как и в v10: `sd = node.duration || 1000`).
+        // Движок для плоского узла читает `duration`/`response` как СЕКУНДЫ и полей
+        // `delay1`/`delay2` не знает — поэтому хост переводит их в явные `*Ms`-поля
+        // движка. Иначе «Показ 1000» превращался в 1000 секунд и статический узел
+        // висел без таймаута (при включённом ЖС тайминги берутся из кадра —
+        // frame.lifecycle, секунды — и это работало). «Ожидание ответа» хост
+        // по-прежнему обнуляет: v10 поле `response` не читал.
+        const programNodes = nodes.map(n =>
+            Object.assign({}, n, {
+                durationMs: showWindowMs(n),
+                responseMs: 0,
+                delay1Ms: n.delay1 > 0 ? n.delay1 : 0,
+                delay2Ms: n.delay2 > 0 ? n.delay2 : 1000
+            })
+        );
 
         const host = {
             now: () => (global.performance ? global.performance.now() : Date.now()),

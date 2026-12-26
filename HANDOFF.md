@@ -1,4 +1,4 @@
-# Vissort — HANDOFF (актуально на 25.12.2026)
+# Vissort — HANDOFF (актуально на 26.12.2026)
 
 > **Релиз 25.12.2026: ветка влита в `main` и выложена на vissort.com** (merge-коммит `c71184c`, бот поднял `CACHE_VERSION`
 > → `vissort-20261225-c71184c`). Проверено на проде: `admin.html` грузит `player-core.js → vissort-stimulus.js →
@@ -16,6 +16,12 @@
 > `2b45ffb` (фикс `init()` + модалка паузы над оверлеем), `cc4efd0` (precache дозаполнен, PDF в `.gitignore`),
 > `c71184c` (мерж в `main`).
 > Проверка 25.12.2026: `npx playwright test` → 65 passed / 2 skipped (`npm run test:node` → 27 passed), дерево чистое.
+>
+> **Обновление 26.12.2026 (уже на проде):** `65e1499` — лишний `<script>` в `admin.html` (ломал inline-fallback) +
+> `VLog` в `eslint.config.js`; `7b90fe9` — шаг 3 миграции: `player-graph.js` → `player-engine.js` (см. §8);
+> фикс ▶ в редакторе — тайминги узлов в мс (см. §9). `CACHE_VERSION` бот поднял до `vissort-20261226-7b90fe9`
+> (и ещё раз после фикса §9). e2e: `editor` 10+1 skip, `inspector-playback` 6, `dyn-colors` 14, `dyn-toggle` 4,
+> `schema` 3, `contrast`, `reading`, `player` 5, `camera`+`clinic` 10, `npm run test:node` 39 — зелёные.
 
 ---
 
@@ -67,7 +73,7 @@
 ### 6. `app-player.js` → `player-engine.js` (v11, 23.12.2026)
 - ▶ в админке теперь идёт через универсальный движок: `admin.html` грузит `vissort-stimulus.js` + `player-engine.js` перед `app-player.js`. Программа — `{nodes, connections, startId}` из `AppState` (`startId` — первый узел с `isStart && isActive`, как в v10).
 - В `app-player.js` остался только хост: оверлей `#stim-display`, стрелки `#my-response-arrows`, клавиатура, мерцание/дефокус и «✕ Выйти в редактор». Движок отдаёт события (`stimulus` / `step-finished` / `series-finished` / `session-finished` / `stopped`) — по ним пишутся прежние логи `[app-player] …`.
-- `duration` узла — по-прежнему в СЕКУНДАХ (как в v10 и как ждёт `normalizeNode`), а вот `response` хост обнуляет: в узлах редактора это поле в МИЛЛИСЕКУНДАХ (`app-editor.js:183` → `response: 1000`), v10 его не читал вовсе, а движок складывает «Показ + Ожидание ответа». Без обнуления ▶ на дефолтном узле ждал бы 1000 с.
+- ⚠️ Тайминги узлов редактора — в МИЛЛИСЕКУНДАХ (`app-editor.js:183` → `response: 1000`), а `normalizeNode` читает `duration`/`response` как секунды. В v11 это ошибочно приняли за «как в v10» (v10-превью использовал `node.duration` в мс) — из-за этого статический узел в ▶ висел ≈16.7 мин; исправлено в §9 (`durationMs`/`delay1Ms`/`delay2Ms` из хоста), `response` по-прежнему обнуляется.
 - Что починилось: «Выйти в редактор» → `engine.stop()` (кадр и таймеры снимаются, граф не идёт дальше); повторное ▶ сначала останавливает прошлый запуск; один слушатель клавиатуры на запуск (раньше добавлялся на каждый шаг и после ответа оставался висеть); дефокус всегда по текущему узлу (раньше «залипал» с прошлого). Кнопки ⏹/⏸ шапки в админке остались `disabled` (`#btn-player-pause` / `#btn-player-stop`) — управление сделано кнопками оверлея в п. 7.
 - Приёмка: `tests/inspector-playback.spec.js` (4 теста; новый — «стоп посреди ЖС», на v10 падает), `dyn-colors`, `dyn-toggle`, полный e2e, `npm run test:node`.
 
@@ -97,7 +103,13 @@
 - Тесты: `tests/node/graph.test.mjs` (12 тестов) — серии узла, переход по связи, конец графа, счётчики неверных ответов, повтор по «Задержке 2», серия без ответов → пауза + resume с того же места, узлы `COMPARE` и `READING`, пауза на `READING`/`COMPARE` и возврат (перезапуск), `holdShow`/`replay`, `canShow` (показ ждёт стабилизации), пауза снимает таймер показа и `resume` доигрывает остаток окна, невалидный ответ не закрывает шаг. Стенд — реальные `vissort-core` / `vissort-stimulus` / `player-engine` + заглушки `PlayerState`, `PlayerReadingMode`, `PlayerGraph.setCallbacks`. `npm run test:node` — **39 тестов**.
 - Приёмка: `node --check` по всем правленым файлам, `npm run test:node`, e2e (`inspector-playback`, `clinic`, `dyn-colors`, `dyn-toggle`, `editor`, `contrast`) — плеер редактора не затронут (общие только движок и `vissort-stimulus.viewFromNode`).
 
-### 9. Не менялось, работает как раньше
+### 9. ▶ в редакторе: тайминги узлов — в миллисекундах (26.12.2026)
+- Симптом: «сценарий не проигрывается при выключенном живом стимуле» (кнопка ▶ в `admin.html`). Узел без ЖС показывался и висел: `AppPlayer` отдавал узлы редактора в движок как есть, а `player-engine.normalizeNode` читает `duration`/`response` как **секунды** (`(raw.duration ?? 5) * 1000`), тогда как в узлах редактора все тайминги в **мс** (`duration: 1000` = 1 с, `delay1/delay2: 1000`). «Показ 1000» превращался в 1 000 000 мс (≈16.7 мин) — шаг не оттаймаутивался, серия не шла; `delay1`/`delay2` не читались вовсе (у движка есть только `delay1Ms`/`delay2Ms`). С включённым ЖС работало: там тайминги берутся из кадра (`frame.lifecycle`, секунды — `VissortStimulus.frameTiming`).
+- Регресс миграции `app-player.js` на движок (v11, `6ca55c9`): в v10 (`archive/app-player-preview_v19_*.js:515`) было `let sd = node.duration || 1000` — миллисекунды, `node.delay1 || 0`, `node.delay2 || 1000` — тоже мс. При переносе решили, что `duration` в секундах (так и записано в коммите), и e2e-сценарий подогнали под это (`duration: 0.4`).
+- Фикс — только в хосте (`app-player.js`), движок не менялся: `programNodes` получает явные поля движка `durationMs: showWindowMs(n)`, `responseMs: 0`, `delay1Ms: n.delay1 > 0 ? n.delay1 : 0`, `delay2Ms: n.delay2 > 0 ? n.delay2 : 1000`. `showWindowMs()` — окно показа как в v10: `duration || 1000`, но не короче анимаций узла (`singleStimDuration`, `singleBgDuration`, `circleInner/OuterDuration`). «Ожидание ответа» по-прежнему обнуляется (v10 поле `response` не читал).
+- Тесты: `inspector-playback.spec.js` — `buildScenario` переведён в мс (`staticDurationMs` 400/8000 вместо секунд 0.4/8); `dyn-toggle.spec.js` и `dyn-colors.spec.js` больше не ждут фиксированные 0.8/0.9 с после ▶, а ждут появления `#stim svg` (раньше «Задержка 1» игнорировалась и стимул появлялся мгновенно, поэтому 0.9 с хватало). Приёмка: `inspector-playback` (6), `dyn-colors` (14), `dyn-toggle` (4), `schema` (3), `editor` (10 + 1 skip), `contrast`, `reading`, `player` (5), `camera` + `clinic` (10), `npm run test:node` (39) — зелёные.
+
+### 10. Не менялось, работает как раньше
 - Граф (`app-editor.js`): узлы, связи, ветвление по `outcome`, автоимена, уникальность имён.
 - Плеер пациента (`player-graph.js`) — с §8 хост над `player-engine.js`; поведение графа (серии, ветвление по `outcome`, отложенная пауза «без ответов», чтение, сравнение) сохранено.
 - Стенд Габора (`gabor-test.html`): SF, ориентация, контраст, σ, γ, дрейф, изолюминантность, кольцевой фланкер.

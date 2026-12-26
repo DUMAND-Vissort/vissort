@@ -118,7 +118,8 @@ test.describe('Живой стимул (ЖС) — переключатель в 
             });
         });
         await page.click('#btn-player');
-        await page.waitForTimeout(800);
+        // «Задержка 1» узла (1000 мс) — стимул появляется не мгновенно, ждём его.
+        await page.waitForFunction(() => !!document.querySelector('#stim svg path'), null, { timeout: 10000 });
 
         const shown = await page.evaluate(() => {
             const sd = document.getElementById('stim-display');

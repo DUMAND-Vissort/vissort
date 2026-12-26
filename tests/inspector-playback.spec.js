@@ -117,7 +117,7 @@ const LIVE_FRAME_1S = {
 
 // Сценарий из двух узлов: A — статический стимул (белая Е на фоне узла), B — «Живой
 // стимул». A — старт, между ними обычная связь (как её пишет редактор).
-async function buildScenario(page, { staticDurationSec = 0.4 } = {}) {
+async function buildScenario(page, { staticDurationMs = 400 } = {}) {
     await addStimNode(page); // узел A: по умолчанию белая Е (255,255,255) на фоне (11,11,13)
     await addStimNode(page); // узел B: его инспектор открыт сейчас
     await page.check('#dyn-enabled');
@@ -126,13 +126,13 @@ async function buildScenario(page, { staticDurationSec = 0.4 } = {}) {
     await page.waitForTimeout(300);
 
     return page.evaluate(
-        ({ staticDurationSec }) => {
+        ({ staticDurationMs }) => {
             const st = window.AppState;
             const [a, b] = st.nodes;
-            // У AppPlayer `duration` — в СЕКУНДАХ (`(node.duration || 5) * 1000`),
-            // у preview-плеера было в миллисекундах.
-            Object.assign(a, { duration: staticDurationSec, seriesSize: 1, isStart: true, isActive: true });
-            Object.assign(b, { duration: 0.4, seriesSize: 1, isStart: false, isActive: true });
+            // `duration` узлов редактора — в миллисекундах (инспектор «Показ 1 с» → 1000);
+            // AppPlayer переводит их в durationMs движка (`showWindowMs`).
+            Object.assign(a, { duration: staticDurationMs, seriesSize: 1, isStart: true, isActive: true });
+            Object.assign(b, { duration: 400, seriesSize: 1, isStart: false, isActive: true });
             st.connections.push({ id: 'test-conn-1-2', fromId: a.id, toId: b.id, isLoop: false });
             return {
                 ids: [a.id, b.id],
@@ -142,7 +142,7 @@ async function buildScenario(page, { staticDurationSec = 0.4 } = {}) {
                 bDuration: b.params?.stimulusDynamic?.frames?.[0]?.lifecycle?.duration
             };
         },
-        { staticDurationSec }
+        { staticDurationMs }
     );
 }
 
@@ -251,7 +251,7 @@ test.describe('Сценарий в инспекторе: проигрывани�
     test('ответ стрелкой на статическом узле переводит сценарий к ЖС', async ({ page }) => {
         await openAdmin(page);
         // Таймаут узла A — 8 с: если ответ не сработал, ЖС придёт только через 8 с
-        await buildScenario(page, { staticDurationSec: 8 });
+        await buildScenario(page, { staticDurationMs: 8000 });
 
         await page.click('#btn-player');
         await waitStaticFrame(page);
@@ -266,7 +266,7 @@ test.describe('Сценарий в инспекторе: проигрывани�
 
     test('«Выйти в редактор» скрывает оверлей и возвращает редактор', async ({ page }) => {
         await openAdmin(page);
-        await buildScenario(page, { staticDurationSec: 8 });
+        await buildScenario(page, { staticDurationMs: 8000 });
 
         await page.click('#btn-player');
         await waitStaticFrame(page);
@@ -314,7 +314,7 @@ test.describe('Сценарий в инспекторе: проигрывани�
         await page.waitForTimeout(300);
         await page.evaluate(() => {
             const st = window.AppState;
-            Object.assign(st.nodes[0], { duration: 0.4, seriesSize: 1, isStart: true, isActive: true });
+            Object.assign(st.nodes[0], { duration: 400, seriesSize: 1, isStart: true, isActive: true });
         });
 
         await page.click('#btn-player');
@@ -344,7 +344,7 @@ test.describe('Сценарий в инспекторе: проигрывани�
 
     test('⏸ ставит на паузу и возвращает тот же кадр, ⏹ закрывает плеер', async ({ page }) => {
         await openAdmin(page);
-        await buildScenario(page, { staticDurationSec: 8 });
+        await buildScenario(page, { staticDurationMs: 8000 });
 
         await page.click('#btn-player');
         await waitStaticFrame(page);
@@ -402,7 +402,7 @@ test.describe('Сценарий в инспекторе: проигрывани�
     // глобальную обёртку app.js напрямую — проверяем проводку на движок и модалку.
     test('пауза по морганию: модалка #pause-modal, «Продолжить» и «Выход»', async ({ page }) => {
         await openAdmin(page);
-        await buildScenario(page, { staticDurationSec: 8 });
+        await buildScenario(page, { staticDurationMs: 8000 });
 
         await page.click('#btn-player');
         await waitStaticFrame(page);

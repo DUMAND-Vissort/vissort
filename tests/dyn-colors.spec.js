@@ -73,7 +73,9 @@ async function setFields(page, values) {
     }, values);
 }
 
-// Запускает плеер и считывает отрисованные цвета
+// Запускает плеер и считывает отрисованные цвета.
+// Стимул появляется не мгновенно: у узла своя «Задержка 1» (по умолчанию 1000 мс),
+// поэтому ждём сам стимул, а не фиксированную паузу.
 async function playAndReadColors(page) {
     await page.evaluate(() => {
         window.AppState.nodes.forEach((n) => {
@@ -82,7 +84,7 @@ async function playAndReadColors(page) {
         });
     });
     await page.click('#btn-player');
-    await page.waitForTimeout(900);
+    await page.waitForFunction(() => !!document.querySelector('#stim svg path'), null, { timeout: 15000 });
 
     return page.evaluate(() => {
         const sd = document.getElementById('stim-display');
@@ -105,7 +107,7 @@ async function playAndReadStimSize(page) {
         });
     });
     await page.click('#btn-player');
-    await page.waitForTimeout(900);
+    await page.waitForFunction(() => !!document.querySelector('#stim svg'), null, { timeout: 15000 });
     return page.evaluate(() => {
         const svg = document.querySelector('#stim svg');
         return svg ? Math.round(svg.getBoundingClientRect().width) : 0;
@@ -323,7 +325,7 @@ test.describe('ЖС — цвета по шкале диоптрий (LCA: 0 D = 
         await page.click('#inp-apply');
         await page.waitForTimeout(300);
 
-        // playAndReadColors ждёт ~0.9 с — за это время анимация успела бы уйти к D = 2
+        // Динамика снята: плеер обязан показать старт (D = 0), а не конечное D = 2
         const shown = await playAndReadColors(page);
         expect(shown.fill).toBe(rgbStr(table[0]));
         expect(shown.fill).not.toBe(rgbStr(table[20]));
@@ -461,7 +463,8 @@ test.describe('ЖС — цвета по шкале диоптрий (LCA: 0 D = 
         await page.click('#inp-apply');
         await page.waitForTimeout(300);
 
-        // playAndReadColors ждёт ~0.9 с — это меньше задержки, поэтому кадр ещё стартовый
+        // Кадр ЖС рисуется сразу (t = 0) и держится стартовым всю «Задержку 1» (3 с),
+        // поэтому первый же показанный кадр — стартовый цвет.
         const shown = await playAndReadColors(page);
         expect(shown.fill).toBe(rgbStr(table[0]));
     });
