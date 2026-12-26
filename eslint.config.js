@@ -57,6 +57,7 @@ export default [
                 importScripts: 'readonly',
                 // Project globals (window.X)
                 VC: 'readonly',
+                VLog: 'readonly',
                 VissortCore: 'readonly',
                 VissortCamera: 'readonly',
                 VissortGraph: 'readonly',
