@@ -367,12 +367,26 @@
             }, hold + node.durationMs + node.responseMs);
         }
 
+        // Тайминги шага ЖС. Хост ▶ редактора просит брать их из мс-полей узла
+        // (host.frameTimingFromNode: «Тайминги кадра (с)» инспектора →
+        // app-player.frameTimingMs) — тогда «Задержка 1 / Показ / Ожидание ответа»
+        // одни и те же при вкл и выкл «Динамике»: статика и ЖС-кадр играют по одному
+        // источнику (у многошкального узла у frames[1..] свой lifecycle, а «Показ»
+        // короче старых анимаций узла в ЖС-режиме не удлинялся). Без флага
+        // (плеер пациента) — как раньше: frame.lifecycle самого кадра.
+        function stepTiming(frame) {
+            if (host.frameTimingFromNode && node && node.delay1Ms != null) {
+                return { delay1Ms: node.delay1Ms, durationMs: node.durationMs, responseMs: node.responseMs };
+            }
+            return global.VissortStimulus.frameTiming(frame);
+        }
+
         // Живой стимул: «Задержка 1» → переход кадра (t: 0 → 1) → окно ответа.
         function playDynamicStep() {
             var frames = node.frames;
             var frame = frames[st.seriesStep % frames.length];
             step.frame = frame;
-            var tm = global.VissortStimulus.frameTiming(frame);
+            var tm = stepTiming(frame);
             st.phase = PHASE.DELAY;
             paintFrame(frame, 0);
             emit('stimulus', { nodeId: st.nodeId, direction: st.direction, t: 0, dynamic: true, frameIndex: st.seriesStep % frames.length });

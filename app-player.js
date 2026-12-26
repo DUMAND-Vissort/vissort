@@ -140,9 +140,14 @@
     // 1 Гц независимо от полей инспектора, а «Задержка 2» кадра не читалась вовсе
     // (пауза после кадра бралась из узла — 1 с вместо заданных секунд).
     // Секунды читаем так же, как vissort-stimulus.frameTiming: 0/пусто → 10 с.
+    // Кадр-источник — тот, что правит инспектор (frames[0]); если у него нет
+    // lifecycle (старые данные), берём первый кадр с lifecycle: узел не должен
+    // играть по мс-полям узла только из-за галочки «Динамика».
     function frameTimingMs(node) {
         const dyn = node && node.params && node.params.stimulusDynamic;
-        const frame = dyn && Array.isArray(dyn.frames) ? dyn.frames[0] : null;
+        const frames = dyn && Array.isArray(dyn.frames) ? dyn.frames : [];
+        const frame =
+            (frames[0] && frames[0].lifecycle ? frames[0] : frames.find(f => f && f.lifecycle)) || null;
         const lc = frame && frame.lifecycle;
         if (!lc) return null;
         const secs = (v, def) => {
@@ -345,6 +350,10 @@
             // теперь тоже), иначе пауза была бы только перед первым шагом узла, а с
             // «Динамикой» — двойной (пустой экран + стартовый вид).
             delay1HoldsView: true,
+            // Тайминги шага ЖС — из тех же мс-полей узла (frameTimingMs), что и у
+            // статики: «Задержка 1 / Показ / Ожидание ответа» не зависят от галочки
+            // «Динамика», даже если кадров несколько или у кадра свой lifecycle.
+            frameTimingFromNode: true,
             render: renderVisual,
             hide: hideStimulus,
             onEvent: onEvent

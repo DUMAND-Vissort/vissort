@@ -269,6 +269,85 @@ test('ЖС: ответ принимается во время анимации',
     assert.equal(e.getState().phase, 'done');
 });
 
+// ==================== ТАЙМИНГИ ШАГА НЕ ЗАВИСЯТ ОТ «ДИНАМИКИ» ====================
+// host.frameTimingFromNode: ЖС-кадр играет по тем же мс-полям узла, что и статика
+// (их даёт app-player.frameTimingMs из «Таймингов кадра (с)» инспектора) — «Задержка 1 /
+// Показ / Ожидание ответа» одинаковы при вкл и выкл «Динамике», даже если кадров
+// несколько и у каждого свой lifecycle.
+test('ЖС + host.frameTimingFromNode: тайминги шага — из узла (инспектора), не из кадра', () => {
+    const f1 = frameSpec(); // lifecycle 0.5 / 1 / 0 / 0 — движок обязан его игнорировать
+    const f2 = frameSpec({ lifecycle: { delay1: 0, duration: 0.2, responseTime: 0, delay2: 0 } });
+    const node = staticProgram({
+        seriesSize: 2,
+        delay1Ms: 300,
+        durationMs: 400,
+        responseMs: 200,
+        delay2Ms: 100,
+        params: { stimulusDynamic: { active: true, frames: [f1, f2] } }
+    });
+    const h = makeHost();
+    h.host.delay1HoldsView = true; // как в хосте ▶ редактора (app-player.js)
+    h.host.frameTimingFromNode = true;
+    const e = PE.create({ host: h.host, program: node });
+    e.start();
+    const dir = e.getState().direction;
+    assert.equal(e.getState().phase, 'delay');
+    assert.deepEqual(pick(h.renders[0]), expected(node, f1, 0, dir));
+
+    // «Задержка 1» 300 мс из узла (у кадра было бы 500)
+    sb.advance(299);
+    assert.equal(e.getState().phase, 'delay');
+    sb.advance(1);
+    assert.equal(e.getState().phase, 'anim');
+
+    // переход 400 мс из узла (у кадра было бы 1000)
+    sb.advance(400);
+    assert.equal(e.getState().phase, 'show');
+    assert.equal(h.events.filter((x) => x.type === 'frame-end').length, 1);
+    assert.equal(h.saved.length, 0);
+
+    // «Ожидание ответа» 200 мс из узла (у кадра было бы 0)
+    sb.advance(199);
+    assert.equal(h.saved.length, 0);
+    sb.advance(1);
+    assert.equal(h.saved.length, 1, 'шаг закрыт по таймауту 300 + 400 + 200');
+    assert.equal(h.saved[0].outcome, 'timeout');
+
+    // второй шаг — кадр f2 со своим lifecycle, но тайминги те же: 300 / 400 / 200
+    sb.advance(100); // «Задержка 2» 100 мс из узла
+    sb.advance(300);
+    assert.equal(e.getState().phase, 'anim');
+    sb.advance(400);
+    assert.equal(h.saved.length, 1);
+    sb.advance(200);
+    assert.equal(h.saved.length, 2, 'у второго шага те же 300 / 400 / 200 — как у статики без «Динамики»');
+});
+
+test('без frameTimingFromNode: ЖС-кадр играет по своему lifecycle (как было у пациента)', () => {
+    const f = frameSpec({ lifecycle: { delay1: 0.5, duration: 1, responseTime: 0.25, delay2: 0.1 } });
+    const node = staticProgram({
+        seriesSize: 1,
+        delay1Ms: 0,
+        durationMs: 5000,
+        responseMs: 5000,
+        params: { stimulusDynamic: { active: true, frames: [f] } }
+    });
+    const h = makeHost();
+    const e = PE.create({ host: h.host, program: node });
+    e.start();
+    sb.advance(499);
+    assert.equal(e.getState().phase, 'delay');
+    sb.advance(1);
+    assert.equal(e.getState().phase, 'anim');
+    sb.advance(1000);
+    assert.equal(e.getState().phase, 'show');
+    assert.equal(h.saved.length, 0);
+    sb.advance(249);
+    assert.equal(h.saved.length, 0);
+    sb.advance(1);
+    assert.equal(h.saved.length, 1);
+});
+
 // ==================== ПАУЗА / ПРОДОЛЖЕНИЕ ====================
 test('пауза: таймер шага стоит, ответы не принимаются', () => {
     const h = makeHost();

@@ -550,4 +550,45 @@ test.describe('Сценарий в инспекторе: проигрывани�
         expect(gap.ms, '«Задержка 2» 0.6 с, а не 1 с из полей узла').toBeGreaterThanOrEqual(400);
         expect(gap.ms).toBeLessThanOrEqual(850);
     });
+
+    // «Показ» короче старой анимации узла («Динамика стимула» 1.2 с): окно показа не
+    // короче анимаций узла (showWindowMs) — теперь и у ЖС-кадра тоже
+    // (player-engine.js → host.frameTimingFromNode), поэтому время шага не зависит от
+    // галочки «Динамика»: раньше ЖС брал только lifecycle кадра (0.4 с), а статика 1.2 с.
+    test('«Показ» короче старой анимации узла — время шага одинаково с «Динамикой» и без', async ({ page }) => {
+        await openAdmin(page);
+        const fields = { ...LIVE_FRAME_1S, 'dyn-delay1': 0, 'dyn-duration': 0.4, 'dyn-response': 0, 'dyn-delay2': 0.3 };
+        // Узел A — «Динамика» снята, узел B — включена; у обоих одна старая анимация узла
+        for (let i = 0; i < 2; i++) {
+            await addStimNode(page);
+            await page.check('#dyn-enabled');
+            await setFields(page, fields);
+            await page.click('#inp-apply');
+            await page.waitForTimeout(300);
+        }
+        await page.evaluate(() => {
+            const st = window.AppState;
+            const [a, b] = st.nodes;
+            const anim = { singleStimDynamicEnabled: true, singleStimDuration: 1200 };
+            Object.assign(a, anim, { seriesSize: 2, isStart: true, isActive: true });
+            Object.assign(b, anim, { seriesSize: 2, isStart: false, isActive: true });
+            a.params.stimulusDynamic.active = false; // «Динамика» снята (как галочкой в инспекторе)
+            st.connections.push({ id: 'test-conn-a-b', fromId: a.id, toId: b.id, isLoop: false });
+        });
+
+        await startSampling(page);
+        await page.click('#btn-player');
+        // A: 1.2 + 0.3 + 1.2 с, затем сразу B: 1.2 + 0.3 + 1.2 с (стык серий — без паузы,
+        // поэтому 2-й шаг A и 1-й шаг B слились в один отрезок; сравниваем 1-е шаги).
+        await page.waitForTimeout(5800);
+        const ons = segments(await readSamples(page)).filter((s) => s.on);
+
+        expect(ons.length, 'по два шага на узел').toBeGreaterThanOrEqual(3);
+        // окно шага = max(«Показ» 0.4 с, анимация узла 1.2 с) = 1.2 с в обоих режимах
+        expect(ons[0].ms, 'узел A без «Динамики»: max(«Показ», анимация узла)').toBeGreaterThanOrEqual(1000);
+        expect(ons[0].ms).toBeLessThanOrEqual(1500);
+        expect(ons[2].ms, 'узел B с «Динамикой»: max(«Показ», анимация узла), а не 0.4 с кадра').toBeGreaterThanOrEqual(1000);
+        expect(ons[2].ms).toBeLessThanOrEqual(1500);
+        expect(Math.abs(ons[2].ms - ons[0].ms), 'время шага не зависит от «Динамики»').toBeLessThanOrEqual(160);
+    });
 });
