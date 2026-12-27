@@ -874,4 +874,153 @@ test.describe('Сценарий в инспекторе: проигрывани�
             2
         );
     });
+
+    // «Цифровой дефокус», «Сетка положения» и «Случайность» — свойства узла, которых
+    // движок не знает: их накладывает хост (app-player.js → AppUtils, те же функции,
+    // что у плеера пациента — buildDefocusFrame / pickSingleGridCell +
+    // applySingleGridPosition / applyRandomStimulusPosition). Проверяем ▶ в обоих
+    // режимах: «Динамика» снята и включена (у ЖС-кадра украшения обязаны
+    // переживать перерисовку на каждом тике, а клетка/смещение — выбираться раз на шаг).
+    test('цифровой дефокус, сетка положения и случайное положение стимула — с «Динамикой» и без', async ({
+        page
+    }) => {
+        await openAdmin(page);
+        await addStimNode(page);
+        await setFields(page, LIVE_FRAME_1S);
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+
+        // Один узел, стартовый, направление фиксированное: клетка и цвета предсказуемы.
+        const prepNode = (props) =>
+            page.evaluate((p) => {
+                Object.assign(
+                    window.AppState.nodes[0],
+                    {
+                        seriesSize: 1,
+                        isStart: true,
+                        isActive: true,
+                        directionMode: 'fixed',
+                        stimDirectionFixed: 'вверх'
+                    },
+                    p
+                );
+            }, props);
+
+        const DF = {
+            dfEnabled: true,
+            dfPeriBg: { r: 0, g: 71, b: 171 },
+            dfCenterBg: { r: 204, g: 0, b: 0 },
+            dfStimColor: { r: 0, g: 0, b: 0 },
+            dfPeriBlur: 0,
+            dfCenterRadiusMm: 13
+        };
+        // Сетка 2×2, клетка (строка 1, столбец 0) — фиксированная, с линиями
+        const GRID = {
+            singleGridEnabled: true,
+            singleGridX: 2,
+            singleGridY: 2,
+            singleGridRandomCell: false,
+            singleGridShowLines: true,
+            singleGridFixedRow: 1,
+            singleGridFixedCol: 0,
+            singleRandomPos: false
+        };
+
+        // Снимок отрисовки: кадр дефокуса, фон оверлея, цвет стимула, сдвиг svg, линии сетки
+        const shot = () =>
+            page.evaluate(() => {
+                const sd = document.getElementById('stim-display');
+                const svg = document.querySelector('#stim svg');
+                const p = document.querySelector('#stim svg path');
+                const aw = sd ? sd.clientWidth : 0;
+                const ah = sd ? sd.clientHeight : 0;
+                return {
+                    frame: !!document.getElementById('defocus-frame'),
+                    bg: (sd?.style.backgroundColor || '').replace(/\s/g, ''),
+                    fill: p ? (p.getAttribute('fill') || '').replace(/\s/g, '') : '',
+                    transform: svg ? svg.style.transform : '',
+                    overlay: !!document.querySelector('#stim-display .single-grid-overlay'),
+                    // клетка (строка 1, столбец 0) сетки 2×2: центр клетки минус центр экрана
+                    cell:
+                        `translate(${(0 + 0.5) * (aw / 2) - aw / 2}px, ` +
+                        `${(1 + 0.5) * (ah / 2) - ah / 2}px)`
+                };
+            });
+
+        const run = async () => {
+            await page.click('#btn-player');
+            await page.waitForFunction(() => !!document.querySelector('#stim svg path'), null, {
+                timeout: 15000
+            });
+            await page.waitForTimeout(120);
+            const s = await shot();
+            await page.click('#btn-exit-player');
+            await page.waitForTimeout(150);
+            return s;
+        };
+
+        // --- «Динамика» снята: дефокус + сетка ---
+        await prepNode(Object.assign({}, DF, GRID));
+        const offGrid = await run();
+        expect(offGrid.frame, 'кадр цифрового дефокуса').toBe(true);
+        expect(offGrid.bg, 'фон — периферийный цвет дефокуса').toBe('rgb(0,71,171)');
+        expect(offGrid.fill, 'стимул перекрашен в dfStimColor').toBe('rgb(0,0,0)');
+        expect(offGrid.overlay, 'линии сетки положения').toBe(true);
+        expect(offGrid.transform, 'стимул в клетке (строка 1, столбец 0)').toBe(offGrid.cell);
+
+        // --- «Динамика» снята: случайное положение (без дефокуса и сетки) ---
+        await prepNode({ dfEnabled: false, singleGridEnabled: false, singleRandomPos: true });
+        const offRandom = await run();
+        expect(offRandom.frame).toBe(false);
+        expect(offRandom.overlay).toBe(false);
+        expect(offRandom.transform, 'случайное положение стимула').toMatch(/^translate\(/);
+        expect(offRandom.bg, 'фон — фон стимула, а не периферии дефокуса').not.toBe('rgb(0,71,171)');
+
+        // --- «Динамика» включена: тот же узел, ЖС-кадр ---
+        await page.check('#dyn-enabled');
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+        await prepNode(Object.assign({}, DF, GRID));
+
+        // Каждая выборка за «Показ»: кадр дефокуса на месте, сдвиг сетки тот же
+        // (клетка выбрана один раз на шаг), стимул в кадре перекрашен в dfStimColor.
+        await page.evaluate(() => {
+            window.__decor = [];
+            window.__decorTimer = setInterval(() => {
+                const sd = document.getElementById('stim-display');
+                const svg = document.querySelector('#stim svg');
+                const p = document.querySelector('#stim svg path');
+                window.__decor.push({
+                    frame: !!document.getElementById('defocus-frame'),
+                    bg: (sd?.style.backgroundColor || '').replace(/\s/g, ''),
+                    fill: p ? (p.getAttribute('fill') || '').replace(/\s/g, '') : '',
+                    transform: svg ? svg.style.transform : ''
+                });
+            }, 40);
+        });
+        await page.click('#btn-player');
+        await page.waitForTimeout(900);
+        const dyn = await page.evaluate(() => {
+            clearInterval(window.__decorTimer);
+            return window.__decor;
+        });
+        await page.click('#btn-exit-player');
+
+        const shown = dyn.filter((s) => s.fill !== '');
+        expect(shown.length, 'ЖС-кадр показан').toBeGreaterThan(5);
+        expect(
+            shown.every((s) => s.frame),
+            'кадр дефокуса не пропадает на тиках ЖС'
+        ).toBe(true);
+        expect(new Set(shown.map((s) => s.bg)), 'фон кадра дефокуса постоянный').toEqual(
+            new Set(['rgb(0,71,171)'])
+        );
+        expect(new Set(shown.map((s) => s.transform)), 'сдвиг сетки один на шаг').toEqual(
+            new Set([offGrid.cell])
+        );
+        expect(
+            new Set(shown.map((s) => s.fill)),
+            'дефокус перекрашивает стимул в dfStimColor на каждом тике'
+        ).toEqual(new Set(['rgb(0,0,0)']));
+    });
 });

@@ -233,24 +233,117 @@
             }, node.blinkIntervalMs || 500);
         }
 
-        // Дефокус периферии: dfPeriBlur (%) → blur 0…20 px на весь стимул.
-        // В v10 фильтр ставился только в статике и «залипал» на следующем узле —
-        // теперь всегда соответствует текущему.
+        // Дефокус периферии. Цифровой дефокус рисуется кадром (buildDefocusFrame в
+        // renderVisual): периферийное размытие у него своё (radial-gradient по
+        // dfPeriBlur), поэтому CSS-blur поверх кадра не ставим — он остаётся только
+        // для узла с dfEnabled, у которого кадр не построился (нулевая область).
+        let dfFrameShown = false;
         function applyBlur(node) {
             if (!stim) return;
+            if (dfFrameShown) {
+                stim.style.filter = 'none';
+                return;
+            }
             const px = node && node.dfEnabled && node.dfPeriBlur > 0 ? (node.dfPeriBlur / 100) * 20 : 0;
             stim.style.filter = px > 0 ? `blur(${px}px)` : 'none';
         }
 
         // ==================== ХОСТ ДВИЖКА ====================
+        // Картинку (html + фон) отдаёт движок. Свойства узла, которых движок не
+        // знает, накладываются на неё здесь же — теми же функциями, что у плеера
+        // пациента (app-utils.js): «Цифровой дефокус» (кадр с центральным кругом и
+        // своей периферией), «Сетка положения» (стимул в клетке, по желанию — с
+        // линиями) и «Случайное положение стимула». Работают при вкл и выкл
+        // «Динамике»: ЖС-кадр перерисовывается на каждом тике, поэтому украшения
+        // применяются к каждой отрисовке, а клетка сетки / случайное смещение
+        // выбираются один раз на шаг (stepDecor) — кадр не дрожит.
+        let stepDecor = { key: null, cell: null, offset: null };
+
+        function resetStepDecor() {
+            stepDecor = { key: null, cell: null, offset: null };
+        }
+
+        // Ключ шага: узел + номер шага серии + направление. Новый шаг — новое
+        // положение стимула; тики одного шага ключ не меняют.
+        function stepDecorKey() {
+            const s = engine.getState();
+            return `${s.nodeId}:${s.seriesStep}:${s.direction}`;
+        }
+
+        function applyStimPosition(node, size) {
+            const utils = global.AppUtils;
+            if (!utils || !stimDisplay) return;
+            const key = stepDecorKey();
+            if (stepDecor.key !== key) {
+                resetStepDecor();
+                stepDecor.key = key;
+                if (node.singleGridEnabled) {
+                    stepDecor.cell = utils.pickSingleGridCell(
+                        node.singleGridX || 1,
+                        node.singleGridY || 1,
+                        node.singleGridRandomCell !== false,
+                        node.singleGridAvoidRepeat !== false,
+                        node.singleGridFixedRow || 0,
+                        node.singleGridFixedCol || 0,
+                        node.singleGridCells || []
+                    );
+                    // «Избегать повтора» pickSingleGridCell смотрит в window.currentSingleCell
+                    global.currentSingleCell = stepDecor.cell;
+                } else if (node.singleRandomPos) {
+                    // Смещение считает та же функция, что у плеера пациента: зовём её
+                    // один раз и запоминаем transform — на тиках ЖС он тот же.
+                    utils.applyRandomStimulusPosition(size);
+                    const svg = stimDisplay.querySelector('svg');
+                    stepDecor.offset = svg ? svg.style.transform : '';
+                }
+            }
+            if (node.singleGridEnabled && stepDecor.cell) {
+                utils.applySingleGridPosition(
+                    size,
+                    node.singleGridX || 1,
+                    node.singleGridY || 1,
+                    stepDecor.cell.row,
+                    stepDecor.cell.col,
+                    node.singleGridShowLines === true
+                );
+            } else if (node.singleRandomPos && stepDecor.offset) {
+                const svg = stimDisplay.querySelector('svg');
+                if (svg) svg.style.transform = stepDecor.offset;
+            }
+        }
+
         function renderVisual(visual) {
-            if (stim) stim.innerHTML = visual.html;
-            if (stimDisplay)
-                stimDisplay.style.backgroundColor = `rgb(${visual.bg.r},${visual.bg.g},${visual.bg.b})`;
+            const st = engine.getState();
+            const node = rawById.get(String(st.nodeId)) || null;
+            const utils = global.AppUtils;
+            const frame =
+                node && node.dfEnabled && utils && utils.buildDefocusFrame
+                    ? utils.buildDefocusFrame(node, visual.size, visual.html, st.direction)
+                    : null;
+            // Фон кадра дефокуса — периферийный цвет узла (как в v10); без кадра — фон стимула.
+            const bg = frame ? node.dfPeriBg || { r: 0, g: 71, b: 171 } : visual.bg;
+            dfFrameShown = !!frame;
+            if (stim) {
+                if (frame) {
+                    stim.innerHTML = '';
+                    stim.appendChild(frame.html);
+                    stim.style.filter = 'none';
+                } else {
+                    stim.innerHTML = visual.html;
+                }
+            }
+            if (stimDisplay) stimDisplay.style.backgroundColor = `rgb(${bg.r},${bg.g},${bg.b})`;
+            if (node) applyStimPosition(node, visual.size);
         }
 
         function hideStimulus() {
             stopBlink();
+            if (global.AppUtils && global.AppUtils.removeSingleGridLines) {
+                global.AppUtils.removeSingleGridLines();
+            }
+            // Клетка/смещение шага не сбрасываются: после паузы стимул вернётся
+            // туда же, куда его выбрал шаг (новый шаг меняет ключ stepDecorKey).
+            dfFrameShown = false;
             if (stim) stim.innerHTML = '';
         }
 
