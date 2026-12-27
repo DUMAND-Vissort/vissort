@@ -1603,7 +1603,8 @@ function buildPeripheralDots(node, stimSize) { return window.AppUtils.buildPerip
 function buildDefocusFrame(node, stimSize, stimH) { return window.AppUtils.buildDefocusFrame(node, stimSize, stimH); }
 function removeSingleGridLines() { return window.AppUtils.removeSingleGridLines(); }
 function drawSingleGridLines(gx, gy) { return window.AppUtils.drawSingleGridLines(gx, gy); }
-function applySingleGridPosition(size, gx, gy, r, s, l) { return window.AppUtils.applySingleGridPosition(size, gx, gy, r, s, l); }
+function applySingleGridPosition(size, gx, gy, r, s, l, o) { return window.AppUtils.applySingleGridPosition(size, gx, gy, r, s, l, o); }
+function randomCellOffset(size, gx, gy) { return window.AppUtils.randomCellOffset(size, gx, gy); }
 function pickSingleGridCell(gx, gy, randomCell, r) { return window.AppUtils.pickSingleGridCell(gx, gy, randomCell, r); }
 function applyRandomStimulusPosition(size) { return window.AppUtils.applyRandomStimulusPosition(size); }
 function startSingleStimAnimation(params) { return window.AppUtils.startSingleStimAnimation(params); }

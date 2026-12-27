@@ -444,7 +444,7 @@ function drawSingleGridLines(gx, gy) {
     if (getComputedStyle(stimArea).position === 'static') stimArea.style.position = 'relative';
     stimArea.appendChild(o);
 }
-function applySingleGridPosition(size, gx, gy, row, col, showLines) {
+function applySingleGridPosition(size, gx, gy, row, col, showLines, offset) {
     if (!stimArea || !stimDisplay) return;
     const aw = stimArea.clientWidth,
         ah = stimArea.clientHeight;
@@ -457,12 +457,35 @@ function applySingleGridPosition(size, gx, gy, row, col, showLines) {
         ch = ah / gy;
     const tx = (col + 0.5) * cw,
         ty = (row + 0.5) * ch;
-    const dx = tx - aw / 2,
-        dy = ty - ah / 2;
+    // offset — «Случайное положение стимула» внутри выбранной клетки
+    // (см. randomCellOffset): к центру клетки добавляется случайный сдвиг.
+    const ox = offset && Number.isFinite(offset.dx) ? offset.dx : 0;
+    const oy = offset && Number.isFinite(offset.dy) ? offset.dy : 0;
+    const dx = tx - aw / 2 + ox,
+        dy = ty - ah / 2 + oy;
     const svg = stimDisplay.querySelector('svg');
     if (svg) svg.style.transform = `translate(${dx}px, ${dy}px)`;
     if (showLines) drawSingleGridLines(gx, gy);
     else removeSingleGridLines();
+}
+
+// «Сетка положения» + «Случайное положение стимула»: клетку выбирает сетка,
+// случайность разбрасывает стимул внутри этой клетки — сдвиг от её центра, но
+// так, чтобы стимул не выходил за границы клетки (запас — половина разницы
+// между клеткой и стимулом; от клетки запас не зависит). Вызывается один раз на
+// шаг, результат передаётся в applySingleGridPosition(..., offset).
+function randomCellOffset(size, gx, gy) {
+    if (!stimArea) return { dx: 0, dy: 0 };
+    const aw = stimArea.clientWidth,
+        ah = stimArea.clientHeight;
+    if (aw <= 0 || ah <= 0) return { dx: 0, dy: 0 };
+    gx = Math.max(1, parseInt(gx) || 1);
+    gy = Math.max(1, parseInt(gy) || 1);
+    const cw = aw / gx,
+        ch = ah / gy;
+    const dxM = Math.max(0, (cw - size) / 2),
+        dyM = Math.max(0, (ch - size) / 2);
+    return { dx: (Math.random() * 2 - 1) * dxM, dy: (Math.random() * 2 - 1) * dyM };
 }
 function pickSingleGridCell(gx, gy, randomCell, avoidRepeat, fixedRow, fixedCol, selectedCells) {
     gx = Math.max(1, parseInt(gx) || 1);
@@ -649,7 +672,7 @@ function stopSingleBgAnimation() {
     setStimColorRGB, startCircleAnimation, stopCircleAnimation,
     getPeripheralLayer, clearPeripheralLayer, stopPeripheralAnimation, buildPeripheralDots,
     buildDefocusFrame, removeSingleGridLines, drawSingleGridLines,
-    applySingleGridPosition, pickSingleGridCell, applyRandomStimulusPosition,
+    applySingleGridPosition, randomCellOffset, pickSingleGridCell, applyRandomStimulusPosition,
     startSingleStimAnimation, stopSingleStimAnimation,
     startSingleBgAnimation, stopSingleBgAnimation
   };

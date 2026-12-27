@@ -329,8 +329,11 @@ window.removeSingleGridLines = removeSingleGridLines;
 function drawSingleGridLines(gx, gy) {
     return window.PlayerAnimation.drawSingleGridLines(gx, gy);
 }
-function applySingleGridPosition(size, gx, gy, row, col, showLines) {
-    return window.PlayerAnimation.applySingleGridPosition(size, gx, gy, row, col, showLines);
+function applySingleGridPosition(size, gx, gy, row, col, showLines, offset) {
+    return window.PlayerAnimation.applySingleGridPosition(size, gx, gy, row, col, showLines, offset);
+}
+function randomCellOffset(size, gx, gy) {
+    return window.PlayerAnimation.randomCellOffset(size, gx, gy);
 }
 function pickSingleGridCell(gx, gy, rand, avoid, fx, fy, cells) {
     return window.PlayerAnimation.pickSingleGridCell(gx, gy, rand, avoid, fx, fy, cells);
@@ -682,6 +685,7 @@ function init() {
             buildDefocusFrame: buildDefocusFrame,
             pickSingleGridCell: pickSingleGridCell,
             applySingleGridPosition: applySingleGridPosition,
+            randomCellOffset: randomCellOffset,
             applyRandomStimulusPosition: applyRandomStimulusPosition,
             buildPeripheralDots: buildPeripheralDots,
             startSingleStimAnimation: startSingleStimAnimation,

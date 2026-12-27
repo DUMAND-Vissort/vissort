@@ -257,10 +257,13 @@
         // «Динамике»: ЖС-кадр перерисовывается на каждом тике, поэтому украшения
         // применяются к каждой отрисовке, а клетка сетки / случайное смещение
         // выбираются один раз на шаг (stepDecor) — кадр не дрожит.
-        let stepDecor = { key: null, cell: null, offset: null };
+        // «Сетка положения» и «Случайное положение стимула» вместе: клетку выбирает
+        // сетка, случайность разбрасывает стимул внутри этой клетки (стимул не
+        // выходит за её границы) — AppUtils.randomCellOffset.
+        let stepDecor = { key: null, cell: null, offset: null, gridOffset: null };
 
         function resetStepDecor() {
-            stepDecor = { key: null, cell: null, offset: null };
+            stepDecor = { key: null, cell: null, offset: null, gridOffset: null };
         }
 
         // Ключ шага: узел + номер шага серии + направление. Новый шаг — новое
@@ -289,6 +292,13 @@
                     );
                     // «Избегать повтора» pickSingleGridCell смотрит в window.currentSingleCell
                     global.currentSingleCell = stepDecor.cell;
+                    // Сетка и «Случайное положение стимула» работают вместе: клетку
+                    // выбирает сетка, случайность разбрасывает стимул внутри этой
+                    // клетки (не выходя за её границы) — см. AppUtils.randomCellOffset.
+                    stepDecor.gridOffset =
+                        node.singleRandomPos === true && utils.randomCellOffset
+                            ? utils.randomCellOffset(size, node.singleGridX || 1, node.singleGridY || 1)
+                            : null;
                 } else if (node.singleRandomPos) {
                     // Смещение считает та же функция, что у плеера пациента: зовём её
                     // один раз и запоминаем transform — на тиках ЖС он тот же.
@@ -304,7 +314,8 @@
                     node.singleGridY || 1,
                     stepDecor.cell.row,
                     stepDecor.cell.col,
-                    node.singleGridShowLines === true
+                    node.singleGridShowLines === true,
+                    stepDecor.gridOffset
                 );
             } else if (node.singleRandomPos && stepDecor.offset) {
                 const svg = stimDisplay.querySelector('svg');

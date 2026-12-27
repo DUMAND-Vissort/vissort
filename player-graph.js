@@ -42,6 +42,7 @@
         buildDefocusFrame: function () { return null; },
         pickSingleGridCell: function () { return { row: 0, col: 0 }; },
         applySingleGridPosition: function () {},
+        randomCellOffset: function () { return { dx: 0, dy: 0 }; },
         applyRandomStimulusPosition: function () {},
         buildPeripheralDots: function () {},
         startSingleStimAnimation: function () {},
@@ -307,7 +308,18 @@
                 node.singleGridCells || []
             );
             PS.currentSingleCell = cell;
-            _callbacks.applySingleGridPosition(eff, gx, gy, cell.row, cell.col, node.singleGridShowLines === true);
+            // «Сетка положения» + «Случайное положение стимула» вместе: клетку выбрала
+            // сетка, случайность разбрасывает стимул внутри клетки (не выходя за её
+            // границы) — сдвиг считается один раз на шаг.
+            _callbacks.applySingleGridPosition(
+                eff,
+                gx,
+                gy,
+                cell.row,
+                cell.col,
+                node.singleGridShowLines === true,
+                node.singleRandomPos === true ? _callbacks.randomCellOffset(eff, gx, gy) : null
+            );
         } else if (node.singleRandomPos) _callbacks.applyRandomStimulusPosition(eff);
         _callbacks.buildPeripheralDots(node);
         _callbacks.stopBlinkAnimation();

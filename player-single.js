@@ -164,7 +164,18 @@
         p.singleGridCells || []
       );
       PS.currentSingleCell = cell;
-      A.applySingleGridPosition(eff, gx, gy, cell.row, cell.col, p.singleGridShowLines === true);
+      // «Сетка положения» + «Случайное положение стимула» вместе: клетку выбрала
+      // сетка, случайность разбрасывает стимул внутри клетки (не выходя за её
+      // границы) — сдвиг считается один раз на шаг.
+      A.applySingleGridPosition(
+        eff,
+        gx,
+        gy,
+        cell.row,
+        cell.col,
+        p.singleGridShowLines === true,
+        p.singleRandomPos === true ? A.randomCellOffset(eff, gx, gy) : null
+      );
     } else if (p.singleRandomPos) A.applyRandomStimulusPosition(eff);
     A.buildPeripheralDots(p);
     A.stopBlinkAnimation();

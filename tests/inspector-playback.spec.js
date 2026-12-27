@@ -1023,4 +1023,83 @@ test.describe('Сценарий в инспекторе: проигрывани�
             'дефокус перекрашивает стимул в dfStimColor на каждом тике'
         ).toEqual(new Set(['rgb(0,0,0)']));
     });
+
+    // «Сетка положения» и «🎲 Случайность → Случайное положение стимула» вместе:
+    // клетку выбирает сетка (`pickSingleGridCell` + `applySingleGridPosition`), а
+    // случайность разбрасывает стимул ВНУТРИ этой клетки (`randomCellOffset`) —
+    // сдвиг от её центра, но стимул не выходит за границы клетки; сдвиг новый на
+    // каждом шаге. Раньше сетка и случайность были взаимоисключающими (`else if`),
+    // и в режиме сетки «Случайность» не работала (запрос владельца 23.12.2026).
+    test('сетка положения + случайное положение стимула: случайность работает внутри клетки', async ({
+        page
+    }) => {
+        await openAdmin(page);
+        await addStimNode(page);
+        // Кадр ЖС: «Показ» 0.3 с, «Задержка 2» 0.05 с → три шага серии укладываются
+        // в ~1 с; «Динамика» снята — ЖС-кадр при этом всё равно даёт тайминги шага.
+        await setFields(page, Object.assign({}, LIVE_FRAME_1S, { 'dyn-duration': 0.3, 'dyn-delay2': 0.05 }));
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+
+        await page.evaluate(() => {
+            Object.assign(window.AppState.nodes[0], {
+                seriesSize: 3,
+                isStart: true,
+                isActive: true,
+                directionMode: 'fixed',
+                stimDirectionFixed: 'вверх',
+                dfEnabled: false,
+                singleGridEnabled: true,
+                singleGridX: 2,
+                singleGridY: 2,
+                singleGridRandomCell: false,
+                singleGridShowLines: false,
+                singleGridFixedRow: 1,
+                singleGridFixedCol: 0,
+                singleGridCells: [],
+                singleRandomPos: true
+            });
+            // Выборка во время «Показа»: сдвиг стимула и размеры (экрана, стимула)
+            window.__cellPos = [];
+            window.__cellPosTimer = setInterval(() => {
+                const sd = document.getElementById('stim-display');
+                const svg = document.querySelector('#stim svg');
+                if (!sd || !svg || !svg.style.transform) return;
+                const m = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(svg.style.transform);
+                if (!m) return;
+                const rect = svg.getBoundingClientRect();
+                window.__cellPos.push({
+                    x: parseFloat(m[1]),
+                    y: parseFloat(m[2]),
+                    w: Math.max(parseFloat(svg.getAttribute('width')) || 0, rect.width),
+                    h: Math.max(parseFloat(svg.getAttribute('height')) || 0, rect.height),
+                    aw: sd.clientWidth,
+                    ah: sd.clientHeight
+                });
+            }, 40);
+        });
+
+        await page.click('#btn-player');
+        await page.waitForTimeout(1600);
+        const samples = await page.evaluate(() => {
+            clearInterval(window.__cellPosTimer);
+            return window.__cellPos;
+        });
+        await page.click('#btn-exit-player');
+
+        expect(samples.length, 'стимул показан').toBeGreaterThan(6);
+        // Клетка (строка 1, столбец 0) сетки 2×2 — её центр относительно центра экрана
+        const offCell = samples.every((s) => {
+            const cw = s.aw / 2,
+                ch = s.ah / 2;
+            const cx = 0.5 * cw - s.aw / 2,
+                cy = 1.5 * ch - s.ah / 2;
+            return Math.abs(s.x - cx) <= (cw - s.w) / 2 + 1 && Math.abs(s.y - cy) <= (ch - s.h) / 2 + 1;
+        });
+        expect(offCell, 'стимул не выходит за границы своей клетки').toBe(true);
+        expect(
+            new Set(samples.map((s) => `${s.x}|${s.y}`)).size,
+            'случайный сдвиг внутри клетки новый на каждом шаге'
+        ).toBeGreaterThan(1);
+    });
 });
