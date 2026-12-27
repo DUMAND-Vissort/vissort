@@ -1,4 +1,4 @@
-# Vissort — HANDOFF (актуально на 26.12.2026)
+# Vissort — HANDOFF (актуально на 29.12.2026)
 
 > **Релиз 25.12.2026: ветка влита в `main` и выложена на vissort.com** (merge-коммит `c71184c`, бот поднял `CACHE_VERSION`
 > → `vissort-20261225-c71184c`). Проверено на проде: `admin.html` грузит `player-core.js → vissort-stimulus.js →
@@ -32,6 +32,12 @@
 > **Фикс 27.12.2026:** картинка без «Динамики» = стартовый вид кадра ЖС (t = 0), а не цвета узла —
 > `viewFrame` / `paintStatic()` в `player-engine.js`. «Динамика» добавляет только изменение значений во времени,
 > сама картинка от галочки не зависит, см. §12.
+>
+> **29.12.2026 (ветка `main`):** CDN-хвост закрыт — `face-api.min.js`, веса `models/*` и шрифт Сивцева
+> `assets/fonts/Sivtsev-Eye-Chart.otf` лежат в репозитории, `cdn.jsdelivr.net` убран из CSP, сторож —
+> `tests/no-cdn.spec.js` (6 тестов); флейк тайминг-тестов `inspector-playback` вылечен (слоты меряются по
+> `performance.now()`); в CI добавлены `npm run lint` (0 errors) и `npm run test:node`. Полный прогон:
+> `npx playwright test` — **80 passed / 2 skipped**, `npm run test:node` — 47. Подробности — §12 (последние блоки).
 
 ---
 
@@ -186,7 +192,23 @@
   - Причина: `cdn.jsdelivr.net` стал отдавать 403 — Cloudflare-челлендж («Just a moment…», `Cf-Mitigated: challenge`) на любой запрос, в том числе на `npm/@supabase/supabase-js@2`. `<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2">` не загружался → `window.supabase` не определён → `initSupabase()` падал на `window.supabase.createClient` → `init()` админки уходил в catch («[app] init() failed»), кнопка «Войти» и окно входа не работали; плеер (`player-auth.js`) ломался так же. Это же и было причиной, почему e2e не шли в этом окружении (§12 выше).
   - Стало: `supabase.min.js` (UMD `@supabase/supabase-js@2.121.0` с unpkg) и `jszip.min.js` (`jszip@3.10.1`) лежат в корне рядом с `sentry.min.js`; `admin.html`, `clinic.html`, `player.html`, `user.html` грузят их локально (`<script src="supabase.min.js">`, `jszip.min.js` c `defer`); оба добавлены в `PRECACHE_URLS` (`sw.js`) — CSP менять не пришлось (`script-src 'self'` уже разрешён), `*.min.js` игнорируются eslint и prettier.
   - Проверка: `npx playwright test --workers=1` — **73 passed / 2 skipped** (полный прогон впервые здесь проходит; `login.spec.js` — «страница логина открывается», «не-админ редиректится на user.html», «неверный пароль — показывается ошибка» — зелёные); отдельно проверено: окно входа открывается, `signInWithPassword` с неверным паролем получает от сервера «Invalid login credentials». `npm run test:node` 46.
-  - Осталось на CDN (jsdelivr, тем же челленджем ломается): `face-api.js` + веса (`app-blink-camera.js`, `player-camera.js`, `vissort-onboarding.js`) и шрифт Сивцева (`app.js`/`player-runtime.js` FONT_URL) — к входу не относятся, отдельной задачей.
+  - CDN-хвоста больше нет: `face-api.js`, веса и шрифт Сивцева перенесены в репозиторий 29.12.2026 (блок ниже).
+
+- **CDN-хвост закрыт: face-api, веса моделей и шрифт Сивцева — в репозитории (29.12.2026)**
+  - После переезда `supabase-js`/`jszip` на `cdn.jsdelivr.net` оставались `face-api.js` + веса (`app-blink-camera.js`, `player-camera.js`, `vissort-onboarding.js`) и шрифт Сивцева (`FONT_URL` в `app.js` / `player-runtime.js`): из-за 403-челленджа моргание-камера и автотест размера шрифта молча деградировали.
+  - Стало: `face-api.min.js` (0.22.2) — в корне (`<script defer src="face-api.min.js">` в `admin.html` / `clinic.html` / `player.html` / `user.html`); веса `tiny_face_detector_model-*` и `face_landmark_68_model-*` (manifest + shard1) — в `models/`, загрузка через `loadFromUri('/models')`; шрифт — `assets/fonts/Sivtsev-Eye-Chart.otf`, `FONT_URL = '/assets/fonts/Sivtsev-Eye-Chart.otf'`, флаг в localStorage переименован `sivtsevFontLoaded` → `sivtsevFontLocal`, чтобы старые клиенты перекачали шрифт. `player-camera.js` лишился wasm-бэкенда face-api (он тянул jsdelivr) — остался CPU-бэкенд.
+  - CSP: `cdn.jsdelivr.net` убран из `script-src` / `font-src` / `connect-src` в четырёх страницах-приложениях; лендинги (`index.html`, `features.html`, `pyatnashki.html`, `differences-wolf.html`) почищены там же. `sw.js`: новые файлы в `PRECACHE_URLS`; ветка jsdelivr в обработчике `fetch` оставлена только для закэшированных старых HTML (комментарий «legacy»), `CACHE_VERSION` по-прежнему поднимает бот. `models/` и `assets/fonts/` — в `.prettierignore`.
+  - Регрессия: `tests/no-cdn.spec.js` (6 тестов) — в HTML/JS/`sw.js` не осталось загрузок с `cdn.jsdelivr.net`, локальные `face-api.min.js` / `models/*` / шрифт существуют и отдаются (200), `window.faceapi` определён, файлы моделей и шрифта есть в precache. Прогон: `no-cdn` 6 passed, `npm run test:node` 47, полный `npx playwright test` — **80 passed / 2 skipped**.
+
+- **Флейк тайминг-тестов плеера: слоты меряются по меткам времени (29.12.2026)**
+  - Причина: `tests/inspector-playback.spec.js` → `segments()` считал длительности по номинальному шагу `setInterval(…, 40)`. Под нагрузкой (CI) интервал дрейфует, и «Показ 0.4 с» мерился как 0.28 с, пауза 1.3 с как 0.84 с — тесты падали на нижних границах.
+  - Стало: `startSampling()` пишет `t = performance.now()`, `segments()` считает `ms` и `at` по разнице меток (последняя выборка — с шагом предыдущей). Верхние границы «at» расширены с учётом задержки клика/старта плеера (0.9 → 1.3 с и 0.85 → 1.15 с), допуск «время шага с «Динамикой» и без» 160 → 250 мс (погрешность ±40 мс на замер), окна выборки 1.25 → 1.5 с («картинка без «Динамики»») и 0.9 → 1.4 с (дефокус/сетка/случайное положение) — счётчики кадров перестали упираться в границу окна.
+  - Прогон: `inspector-playback` 15/15; тайминг-тесты ×3 повтора — 18/18; полный `npx playwright test` — **80 passed / 2 skipped**.
+
+- **CI: lint и node-тесты в пайплайне, eslint — 0 ошибок (29.12.2026)**
+  - `.github/workflows/test.yml`: перед Playwright добавлены шаги `Lint` (`npm run lint`) и `Run node tests` (`npm run test:node`) — падение линта и юнит-тестов видно сразу, а не после браузерного прогона.
+  - `eslint.config.js`: `ignores` — `archive/**`, `_archive/**`, `_backup_*/**` (архив давал 2510 ошибок `no-undef` из 3208); в `globals` добавлены 117 имён классических скриптов — браузерные (`Audio`, `Event`, `name`) и кросс-файловые (`VissortDialog`, `hexToRgb`, `blinkThreshold`, `readingTotalPages`, `escapeHtml` и др., список сверен с объявлениями в root `*.js`); `no-redeclare` — с `builtinGlobals: false`, иначе flat-config глобалы считались «встроенными» и объявление имени в своём же файле (`let acuityToSizePx = …` в `app.js`) давало ложное «already defined as a built-in global variable».
+  - Итог: `npm run lint` → **0 errors / 225 warnings** (только `no-unused-vars`, не блокируют), `npm run test:node` → 47 passed. `.prettierignore`: `archive/`, `_archive/`, `_backup_*/`. Prettier по репозиторию целиком НЕ применялся: `prettier --check .` показывает 131 файл и до этих правок, шага prettier в CI нет.
 
 ### 13. Не менялось, работает как раньше
 - Граф (`app-editor.js`): узлы, связи, ветвление по `outcome`, автоимена, уникальность имён.
@@ -211,6 +233,8 @@
 12. **`AppPlayer` стартует только с узла `isStart && isActive`** (`app-player.js`). В клинике сгенерированный протокол (`clinic.js`) — узел без галочки «старт»; ▶ ничего не запустит, пока её не поставить (чекбокс `.start-checkbox` на узле). В админке то же правило — это ожидаемое поведение, не баг.
 13. **Удаляешь инлайновый `<script>` в HTML — удаляй и его теги.** В `admin.html` после удаления блока про блокировку цветов ЖС (`0665ebc6`, 23.12.2026) остался висеть пустой открывающий `<script>` (строка 3068) перед следующим блоком — браузер читал `<script>` как **текст скрипта** и валил весь инлайновый блок «Принудительная привязка кнопок»: `Uncaught SyntaxError: Unexpected token '<'` (`admin.html:3070`). Живёт на проде (релиз `c71184c`) до ближайшего деплоя; нашлось только проверкой страницы в браузере (Playwright ловит `pageerror`, e2e — нет). Правило: после правки HTML, где есть инлайновые скрипты, открыть страницу и посмотреть консоль; или `grep -n '^<script>$' admin.html` — на два подряд идущих открывающих тега сразу видно.
 14. **Удаляешь файл — ищи, кто на него ссылался из `init()`.** `init()` обёрнут в `try/catch` и только пишет `[app] init() failed` в консоль: один `ReferenceError` в середине тихо снимает все привязки ниже (сохранение, камера, модалка паузы, авторизация). Так было при удалении `app-player-preview.js` (`finishReadingNode`). Тест `editor.spec.js` «init() проходит без ошибок» ловит это в e2e; вживую — искать в консоли `[app] init() failed`.
+
+15. **Новое кросс-файловое имя → строка в `eslint.config.js` → `globals`.** Классические скрипты (`<script>`-теги, ES-модулей нет) делят одну глобальную область, а ESLint линтует файлы по одному: `let/const/function` верхнего уровня одного файла в другом — «`X` is not defined». Имя добавлять в `globals` (readonly) осознанно и только после проверки, что переменная действительно объявлена или присвоена в скрипте страницы; `no-redeclare` держать с `builtinGlobals: false` — иначе flat-config глобалы считаются «встроенными» и объявление имени в своём же файле (`let acuityToSizePx = …`) даёт ложную ошибку «already defined as a built-in global variable». `npm run lint` в CI должен оставаться 0 errors; архив (`archive/`, `_archive/`, `_backup_*/`) исключён из линта и prettier.
 
 
 ---
@@ -275,7 +299,7 @@
 ## ✅ Регламент проверки после правок
 
 1. `node --check app.js`, `node --check app-inspector.js`, `node --check app-player.js`, `node --check player-engine.js`, `node --check vissort-stimulus.js`, `node --check vissort-core.js`.
-2. Автотесты: `npx playwright test` (сервер поднимается сам на :5500) — **73 passed / 2 skipped** на 29.12.2026 (полный прогон идёт в любом окружении: supabase-js и jszip теперь локальные, `supabase.min.js` / `jszip.min.js` в корне, см. §12); `npm run test:node` — 46 passed.
+2. Автотесты: `npx playwright test` (сервер поднимается сам на :5500) — **80 passed / 2 skipped** на 29.12.2026 (полный прогон идёт в любом окружении: `supabase.min.js`, `jszip.min.js`, `face-api.min.js`, `models/*` и шрифт Сивцева — локальные, см. §12); `npm run test:node` — 47 passed; `npm run lint` — 0 errors (225 warnings `no-unused-vars`). В CI (`test.yml`) эти три команды идут подряд: `npm run lint` → `npm run test:node` → `npx playwright test`.
 3. Живой браузер (Live Server) → `admin.html` → консоль: `[zoom] installed`, `[new] installed`, без `[fix]` и без `[app] init() failed`.
 4. Стимул → «🎨 Цвет, яркость и динамика» → ползунок контраста −60…+60 → поля яркостей меняются на глазах; «💾 Применить» → плеер: соотношение стимул/фон видно. В списке «цвет / D» первые два пункта — ⚪ Белый и ⚫ Чёрный (вне шкалы, без диоптрий).
 5. «⚡ Динамика» снять → масштаб/яркость конца скрыты, старт/тайминги/шаг/режим активны, списки цветов старт/конец активны (в каждом первыми идут ⚪ Белый и ⚫ Чёрный); ▶: «Задержка 1» — пустой экран, «Показ» — стимул на экране, «Ожидание ответа» — стимул скрыт (ответ ещё принимается), «Задержка 2» — пусто.

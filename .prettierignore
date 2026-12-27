@@ -4,7 +4,7 @@ test-results/
 *.min.js
 package-lock.json
 *.log
-docs/HANDOFF.md
+HANDOFF.md
 differences-wolf.html
 pyatnashki.html
 models/
