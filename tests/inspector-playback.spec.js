@@ -476,11 +476,10 @@ test.describe('Сценарий в инспекторе: проигрывани�
         expect(exited.running).toBe(false);
     });
 
-    // «Задержка 1» — стартовый вид на экране перед КАЖДЫМ шагом (как у кадра ЖС):
-    // без «Динамики» статичный вид стоит «Задержку 1», затем «Показ» и «Ожидание
-    // ответа» — экранное время шага одинаковое с «Динамикой» и без неё (см.
-    // player-engine.js → host.delay1HoldsView).
-    test('тайминги кадра работают без «Динамики»: задержка 1 / показ / ответ / задержка 2', async ({
+    // Слоты шага у статики те же, что у кадра ЖС: «Задержка 1» — пустой экран,
+    // «Показ» — стимул на экране, «Ожидание ответа» — снова пусто, «Задержка 2» —
+    // пауза между шагами (player-engine.js → PHASE / playStaticStep).
+    test('тайминги кадра работают без «Динамики»: пустая «Задержка 1» → «Показ» → пусто', async ({
         page
     }) => {
         await openAdmin(page);
@@ -492,22 +491,23 @@ test.describe('Сценарий в инспекторе: проигрывани�
 
         await startSampling(page);
         await page.click('#btn-player');
-        await page.waitForTimeout(2200);
+        await page.waitForTimeout(2900);
         const segs = segments(await readSamples(page));
         const firstOn = segs.find((s) => s.on);
         const gap = firstOn ? segs[segs.indexOf(firstOn) + 1] : null;
 
         expect(firstOn, 'стимул показан').toBeTruthy();
-        // стартовый вид появляется сразу (раньше был пустой экран 1 с из полей узла)
-        expect(firstOn.at, 'стимул на экране сразу').toBeLessThanOrEqual(300);
-        // «Задержка 1» 0.6 + «Показ» 0.4 + «Ожидание ответа» 0.2 = 1.2 с
-        expect(firstOn.ms, '«Задержка 1» + «Показ» + «Ожидание ответа»').toBeGreaterThanOrEqual(1000);
-        expect(firstOn.ms).toBeLessThanOrEqual(1500);
-        // «Задержка 2» 0.5 с (раньше кадр не читался — пауза 1 с)
-        expect(gap.on, 'после шага стимул скрыт').toBe(false);
-        expect(gap.ms, '«Задержка 2» из инспектора').toBeGreaterThanOrEqual(300);
-        expect(gap.ms).toBeLessThanOrEqual(800);
-        // и следующий шаг серии снова со стартовым видом
+        // «Задержка 1» 0.6 с — экран пустой (раньше здесь стоял стартовый вид)
+        expect(firstOn.at, 'перед «Показом» пустая «Задержка 1»').toBeGreaterThanOrEqual(480);
+        expect(firstOn.at).toBeLessThanOrEqual(900);
+        // «Показ» 0.4 с — на экране только он (раньше + «Ожидание ответа»)
+        expect(firstOn.ms, '«Показ» из инспектора').toBeGreaterThanOrEqual(280);
+        expect(firstOn.ms).toBeLessThanOrEqual(620);
+        // «Ожидание ответа» 0.2 + «Задержка 2» 0.5 + «Задержка 1» 0.6 = 1.3 с
+        expect(gap.on, 'после «Показа» стимул скрыт').toBe(false);
+        expect(gap.ms, '«Ожидание ответа» + «Задержка 2» + «Задержка 1»').toBeGreaterThanOrEqual(1000);
+        expect(gap.ms).toBeLessThanOrEqual(1700);
+        // и следующий шаг серии снова показывает стимул (после своей «Задержки 1»)
         expect(segs[segs.indexOf(gap) + 1]?.on, 'второй шаг серии').toBe(true);
     });
 
@@ -579,12 +579,10 @@ test.describe('Сценарий в инспекторе: проигрывани�
         expect(await page.evaluate(() => !!document.getElementById('my-player-info'))).toBe(false);
     });
 
-    // С «Динамикой» «Задержка 1» применялась дважды на первом шаге: пустой экран
-    // (node.delay1Ms) + удержание стартового вида (frame.lifecycle.delay1), а на
-    // следующих шагах — один раз. Теперь один раз перед каждым шагом.
-    test('«Задержка 1» с «Динамикой» — стартовый вид перед КАЖДЫМ шагом, без двойной паузы', async ({
-        page
-    }) => {
+    // «Задержка 1» кадра ЖС — пустой экран перед КАЖДЫМ шагом (раньше держала
+    // стартовый вид), один раз на шаг: после «Показа» идёт только «Задержка 2»,
+    // а перед следующим показом — своя «Задержка 1» (без двойной паузы).
+    test('«Задержка 1» с «Динамикой» — пустой экран перед КАЖДЫМ шагом, один раз', async ({ page }) => {
         await openAdmin(page);
         await singleNodeScenario(page, {
             dynOn: true,
@@ -599,21 +597,23 @@ test.describe('Сценарий в инспекторе: проигрывани�
 
         await startSampling(page);
         await page.click('#btn-player');
-        await page.waitForTimeout(2400);
+        await page.waitForTimeout(3200);
         const segs = segments(await readSamples(page));
         const firstOn = segs.find((s) => s.on);
         const gap = firstOn ? segs[segs.indexOf(firstOn) + 1] : null;
 
-        expect(firstOn, 'стартовый вид кадра показан').toBeTruthy();
-        // не пустой экран 0.5 с перед узлом, как было из-за node.delay1Ms
-        expect(firstOn.at, 'кадр на экране сразу').toBeLessThanOrEqual(300);
-        // «Задержка 1» 0.5 (стартовый вид) + переход 0.4 = 0.9 с
-        expect(firstOn.ms, '«Задержка 1» + переход').toBeGreaterThanOrEqual(700);
-        expect(firstOn.ms).toBeLessThanOrEqual(1200);
-        expect(gap.on).toBe(false);
-        expect(gap.ms, '«Задержка 2»').toBeGreaterThanOrEqual(150);
-        expect(gap.ms).toBeLessThanOrEqual(600);
-        // второй шаг: та же «Задержка 1» (раньше на 2-м шаге её давал только кадр)
+        expect(firstOn, 'кадр ЖС показан').toBeTruthy();
+        // «Задержка 1» 0.5 с — экран пустой, кадр ещё не рисуется
+        expect(firstOn.at, 'перед «Показом» пустая «Задержка 1»').toBeGreaterThanOrEqual(400);
+        expect(firstOn.at).toBeLessThanOrEqual(850);
+        // «Показ» — переход 0.4 с
+        expect(firstOn.ms, 'переход 0.4 с').toBeGreaterThanOrEqual(280);
+        expect(firstOn.ms).toBeLessThanOrEqual(620);
+        // «Задержка 2» 0.3 + «Задержка 1» 0.5 следующего шага = 0.8 с
+        expect(gap.on, 'после перехода стимул скрыт').toBe(false);
+        expect(gap.ms, '«Задержка 2» 0.3 + «Задержка 1» 0.5').toBeGreaterThanOrEqual(650);
+        expect(gap.ms).toBeLessThanOrEqual(1150);
+        // второй шаг серии показывает кадр после своей «Задержки 1»
         expect(segs[segs.indexOf(gap) + 1]?.on, 'второй шаг серии').toBe(true);
     });
 
@@ -702,8 +702,8 @@ test.describe('Сценарий в инспекторе: проигрывани�
     });
 
     // «Динамика» добавляет только временное изменение значений переменных (D, яркость,
-    // масштаб, фон). Картинка без неё — ровно стартовый вид кадра ЖС (t = 0), тот же,
-    // что держит «Задержка 1» с включённой «Динамикой», и за весь шаг он не меняется
+    // масштаб, фон). Картинка без неё — ровно стартовый вид кадра ЖС (t = 0), которым
+    // начинается переход с включённой «Динамикой», и за весь «Показ» он не меняется
     // (player-engine: viewFrame / paintStatic). Цвета самого узла на картинку не влияют.
     test('картинка без «Динамики» = стартовый вид кадра с «Динамикой» и не меняется за шаг', async ({
         page
@@ -785,7 +785,7 @@ test.describe('Сценарий в инспекторе: проигрывани�
                 return window.__pics.filter((p) => p.html !== '');
             });
 
-        // 1. «Динамика» снята: «Задержка 1» 0.6 с + «Показ» 0.8 с — один и тот же вид
+        // 1. «Динамика» снята: пустая «Задержка 1» 0.6 с, затем «Показ» 0.8 с — один и тот же вид
         await startShots();
         await page.click('#btn-player');
         await page.waitForTimeout(1250);
@@ -801,8 +801,8 @@ test.describe('Сценарий в инспекторе: проигрывани�
         expect(off[0].bg, 'фон — стартовый шаг фона кадра').toBe(exp.bg);
         const offPic = off[0];
 
-        // 2. «Динамика» включена: начало шага («Задержка 1» держит t = 0) — та же картинка,
-        //    дальше значения уходят к конечным (картинка меняется во времени)
+        // 2. «Динамика» включена: «Задержка 1» — пустой экран, переход начинается с того же
+        //    стартового вида (t = 0), дальше значения уходят к конечным (картинка меняется).
         await page.click('#btn-exit-player');
         await page.waitForTimeout(200);
         await page.check('#dyn-enabled');
@@ -826,12 +826,41 @@ test.describe('Сценарий в инспекторе: проигрывани�
             });
         });
 
-        await startShots();
+        // Каждая отрисовка кадра: MutationObserver ловит и самое первое появление стимула
+        // (t = 0 перехода) — 40-мс выборка этот кадр проскакивает.
+        const startPaints = () =>
+            page.evaluate(() => {
+                window.__paints = [];
+                window.__paintObs = new MutationObserver(() => {
+                    const html = (document.getElementById('stim')?.innerHTML || '').replace(/\s+/g, '');
+                    if (!html) return;
+                    window.__paints.push({
+                        html,
+                        bg: (document.getElementById('stim-display')?.style.backgroundColor || '').replace(
+                            /\s+/g,
+                            ''
+                        )
+                    });
+                });
+                window.__paintObs.observe(document.getElementById('stim'), {
+                    childList: true,
+                    subtree: true
+                });
+            });
+        const readPaints = () =>
+            page.evaluate(() => {
+                window.__paintObs.disconnect();
+                return window.__paints;
+            });
+
+        await startPaints();
         await page.click('#btn-player');
         await page.waitForTimeout(1250);
-        const on = await readShots();
+        const on = await readPaints();
         expect(on.length).toBeGreaterThan(5);
-        expect(on[0].html, 'в начале шага картинка та же, что и без «Динамики»').toBe(offPic.html);
+        expect(on[0].html, 'переход начинается с того же вида, что и «Показ» без «Динамики»').toBe(
+            offPic.html
+        );
         expect(on[0].bg).toBe(offPic.bg);
         expect(new Set(on.map((p) => p.html)).size, 'с «Динамикой» вид меняется во времени').toBeGreaterThan(
             2

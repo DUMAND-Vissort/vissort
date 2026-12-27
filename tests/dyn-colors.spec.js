@@ -501,7 +501,7 @@ test.describe('ЖС — цвета по шкале диоптрий (LCA: 0 D = 
         expect(saved.durationDisabled).toBe(false);
     });
 
-    test('«Задержка 1» держит стартовый кадр перед анимацией', async ({ page }) => {
+    test('«Задержка 1» — пустой экран перед кадром, переход стартует с t = 0', async ({ page }) => {
         const table = await page.evaluate(() => window.VissortCore.colorTable);
 
         await page.check('#dyn-enabled');
@@ -516,9 +516,36 @@ test.describe('ЖС — цвета по шкале диоптрий (LCA: 0 D = 
         await page.click('#inp-apply');
         await page.waitForTimeout(300);
 
-        // Кадр ЖС рисуется сразу (t = 0) и держится стартовым всю «Задержку 1» (3 с),
-        // поэтому первый же показанный кадр — стартовый цвет.
-        const shown = await playAndReadColors(page);
+        await page.evaluate(() => {
+            window.AppState.nodes.forEach((n) => {
+                n.isStart = true;
+                n.isActive = true;
+            });
+            // Первая же отрисовка стимула — t = 0 перехода (как и при «Динамике» выкл).
+            window.__firstFill = '';
+            const stim = document.getElementById('stim');
+            window.__fillObs = new MutationObserver(() => {
+                if (window.__firstFill) return;
+                const p = stim.querySelector('svg path');
+                if (p) window.__firstFill = (p.getAttribute('fill') || '').replace(/\s/g, '');
+            });
+            window.__fillObs.observe(stim, { childList: true, subtree: true });
+        });
+        await page.click('#btn-player');
+
+        // «Задержка 1» (3 с) — экран пустой: стимул ещё не нарисован
+        await page.waitForTimeout(1500);
+        expect(await page.evaluate(() => !!document.querySelector('#stim svg path'))).toBe(false);
+
+        // затем переход стартует с t = 0: ловим самую первую отрисовку кадра
+        await page.waitForFunction(() => !!document.querySelector('#stim svg path'), null, { timeout: 15000 });
+        const shown = await page.evaluate(() => {
+            const sd = document.getElementById('stim-display');
+            return {
+                bg: (sd?.style.backgroundColor || '').replace(/\s/g, ''),
+                fill: window.__firstFill || ''
+            };
+        });
         expect(shown.fill).toBe(rgbStr(table[0]));
     });
 

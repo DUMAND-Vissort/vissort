@@ -18,7 +18,7 @@
 //   metrics() → { acuity, distanceM, ppi } → текущие острота/дистанция/PPI
 //   acuityToSizePx(acuity, distanceM, ppi) → px (по умолчанию — VissortCore)
 //   render(visual)                         → показать { html, bg:{r,g,b}, size, kind }
-//   hide()                                 → скрыть стимул
+//   hide()                                 → скрыть стимул (в конце шага и на «Ожидании ответа»)
 //   voice(key)                             → озвучка (может отсутствовать)
 //   save(result)                           → запись результата (может отсутствовать)
 //   onEvent(type, payload)                 → события движка (может отсутствовать)
@@ -29,6 +29,13 @@
 // series-finished, special-node, special-finished, held, paused, resumed, stopped,
 // session-finished.
 //
+// Шаг серии (одинаково у статики и у кадра ЖС) — четыре слота подряд:
+//   1. «Задержка 1» — пустой экран, стимул ещё не показан, ответы НЕ принимаются;
+//   2. «Показ» — стимул на экране (статика: картинка стоит; ЖС: переход t 0 → 1),
+//      ответы принимаются (событие 'stimulus' — здесь, вместе с host.voice('look'));
+//   3. «Ожидание ответа» — стимул скрыт (host.hide), ответы ЕЩЁ принимаются;
+//   4. «Задержка 2» — пауза пустого экрана между шагами (goWait).
+//
 // Движок чистый: ни DOM, ни собственных таймеров — всё время и весь ввод-вывод
 // приходят от хоста. Поэтому он одинаково работает в браузере и в Node-тестах.
 // Загружать ПОСЛЕ vissort-core.js и vissort-stimulus.js.
@@ -36,12 +43,18 @@
 (function (global) {
     'use strict';
 
+    // Фазы шага. Слоты шага идут в одном порядке у статики и у кадра ЖС:
+    //   Задержка 1 (DELAY)  → пустой экран, стимул ещё не показан, ответы не идут;
+    //   Показ (SHOW/ANIM)   → стимул на экране, ответы принимаются;
+    //   Ожидание ответа (RESPONSE) → стимул скрыт, ответы ещё принимаются;
+    //   Задержка 2 (WAIT)   → пауза пустого экрана между шагами.
     var PHASE = {
         IDLE: 'idle',
-        WAIT: 'wait', // ожидание перед показом: «Задержка 1», пауза между шагами, ретрай canShow
-        DELAY: 'delay', // «Задержка 1» кадра ЖС: стимул уже на экране (t = 0)
-        ANIM: 'anim', // переход кадра ЖС: t идёт 0 → 1
-        SHOW: 'show', // стимул на экране, идёт окно показа/ответа
+        WAIT: 'wait', // ожидание перед показом: «Задержка 2» между шагами, ретрай canShow, особый узел
+        DELAY: 'delay', // «Задержка 1» шага: пустой экран, стимул ещё не показан
+        ANIM: 'anim', // «Показ» кадра ЖС: переход t 0 → 1, стимул на экране
+        SHOW: 'show', // «Показ» статики: стимул на экране
+        RESPONSE: 'response', // «Ожидание ответа»: стимул скрыт, ответы ещё принимаются
         PAUSED: 'paused',
         DONE: 'done'
     };
@@ -189,11 +202,11 @@
         var pending = null; // единственный таймер фазы { id, fn, startedAt, remaining }
         var anim = null; // кадр ЖС в работе { frame, startAt, durationMs, elapsed, responseMs }
         var rafId = null;
-        var step = null; // состояние шага { shownAt, answeredAt, answer, frame }
-        var paused = null; // { phase } — фаза до паузы
+        var step = null; // состояние шага { shownAt, answeredAt, answer, frame, live, visible, timeline }
+        var paused = null; // { phase, at, timing } — фаза до паузы и слот на момент паузы
         var waitFn = null; // продолжение, отложенное до таймера/возврата с паузы
         var waitMs = 0;
-        var waitSlot = null; // слот ожидания для окна таймингов: 'delay1' | 'delay2' | null
+        var waitSlot = null; // слот ожидания goWait для окна таймингов: 'delay2' | null
 
         // ---- служебное ----
         function now() {
@@ -336,7 +349,8 @@
         // Отложить продолжение на ms: ms <= 0 — сразу (без таймера), иначе таймером.
         // Если хост поставил паузу (в т.ч. прямо в обработчике события), продолжение
         // запоминается и запустится из resume(). slot — метка паузы для окна
-        // таймингов ('delay1' / 'delay2' / null).
+        // таймингов ('delay2' — пауза между шагами; «Задержка 1» идёт внутри шага
+        // и уже есть в step.timeline).
         function goWait(fn, ms, slot) {
             waitFn = fn || null;
             waitMs = Math.max(0, ms || 0);
@@ -406,12 +420,10 @@
                 emit('special-node', { nodeId: node.id, type: node.type });
                 return;
             }
-            // «Задержка 1»: по умолчанию — пауза пустого экрана перед узлом (пациент).
-            // Хост может попросить держать её ВНУТРИ шага стартовым видом
-            // (`host.delay1HoldsView`) — тогда перед каждым шагом на экране стоит
-            // стартовый вид delay1Ms: так работает ▶ редактора (одинаково с «Динамикой»
-            // и без неё), и «Задержка 1» не теряется на 2-м и следующих шагах серии.
-            goWait(playStep, host.delay1HoldsView ? 0 : node.delay1Ms, 'delay1');
+            // «Задержка 1» играется ВНУТРИ шага (playStaticStep / playDynamicStep):
+            // пустой экран перед КАЖДЫМ показом, а не паузой только перед узлом —
+            // иначе на 2-м и следующих шагах серии её бы не было.
+            goWait(playStep, 0);
         }
 
         function playStep() {
@@ -425,36 +437,67 @@
             if (st.seriesStep >= node.seriesSize) return finishSeries(null);
             st.direction = pickDirection(node);
             st.lastDirection = st.direction;
-            step = { shownAt: now(), answeredAt: null, answer: null, frame: null };
-            if (host.voice) host.voice('look');
+            // live — ответы принимаются (со «Показа» до конца шага), visible — стимул
+            // на экране (только «Показ»). До показа шаг уже есть (идёт «Задержка 1»),
+            // поэтому окно таймингов видит слот, но экран ещё пустой.
+            step = {
+                shownAt: null,
+                answeredAt: null,
+                answer: null,
+                frame: null,
+                live: false,
+                visible: false
+            };
             if (node.frames) playDynamicStep();
             else playStaticStep();
         }
 
-        // Статика: показать → ждать ответ до «Показ + Ожидание ответа».
-        // С `host.delay1HoldsView` стартовый вид (он же статичный) стоит на экране
-        // ещё и «Задержку 1» — как стартовый вид кадра ЖС: экранное время шага
-        // одинаковое с «Динамикой» и без неё (Задержка 1 → Показ → Ожидание ответа).
-        // Картинка — стартовый вид кадра ЖС (paintStatic) и за весь шаг не меняется:
+        // Статика: «Задержка 1» (пустой экран) → «Показ» (стимул на экране) →
+        // «Ожидание ответа» (стимул скрыт, ответы ещё идут).
+        // Картинка — стартовый вид кадра ЖС (paintStatic) и за весь показ не меняется:
         // без «Динамики» значений переменных никто не меняет.
         function playStaticStep() {
-            st.phase = PHASE.SHOW;
-            var hold = host.delay1HoldsView ? node.delay1Ms : 0;
-            // Таймлайн шага: стартовый вид (Задержка 1) → показ → ожидание ответа.
-            // Один таймер на весь шаг, поэтому границы слотов считаем от его старта.
+            // Таймлайн шага — единый источник для окна таймингов: границы слотов
+            // известны с начала шага, а таймеры ниже идут ровно по этим границам.
             step.timeline = makeTimeline(now(), [
-                { slot: 'delay1', ms: hold },
+                { slot: 'delay1', ms: node.delay1Ms },
                 { slot: 'show', ms: node.durationMs },
                 { slot: 'response', ms: node.responseMs }
             ]);
+            if (node.delay1Ms > 0) {
+                st.phase = PHASE.DELAY;
+                schedule(startStaticShow, node.delay1Ms);
+            } else {
+                startStaticShow();
+            }
+        }
+
+        // Стимул появился: экран больше не пустой — с этого момента ответы идут.
+        function startStaticShow() {
+            if (st.phase === PHASE.DONE || !step || !node) return;
+            st.phase = PHASE.SHOW;
+            step.visible = true;
+            step.live = true;
+            step.shownAt = now();
+            if (host.voice) host.voice('look');
             paintStatic();
             emit('stimulus', { nodeId: st.nodeId, direction: st.direction, t: 0, dynamic: false });
-            schedule(
-                function () {
+            schedule(endStaticShow, node.durationMs);
+        }
+
+        function endStaticShow() {
+            if (st.phase === PHASE.DONE || !step || !node) return;
+            // «Ожидание ответа»: стимул с экрана снят, но ответ ещё принимается.
+            if (node.responseMs > 0) {
+                step.visible = false;
+                st.phase = PHASE.RESPONSE;
+                if (host.hide) host.hide();
+                schedule(function () {
                     finishStep('timeout');
-                },
-                hold + node.durationMs + node.responseMs
-            );
+                }, node.responseMs);
+                return;
+            }
+            finishStep('timeout');
         }
 
         // Тайминги шага ЖС. Хост ▶ редактора просит брать их из мс-полей узла
@@ -471,40 +514,45 @@
             return global.VissortStimulus.frameTiming(frame);
         }
 
-        // Живой стимул: «Задержка 1» → переход кадра (t: 0 → 1) → окно ответа.
+        // Живой стимул: «Задержка 1» (пустой экран) → «Показ» перехода (t: 0 → 1) →
+        // «Ожидание ответа» (стимул скрыт, ответы ещё идут).
         function playDynamicStep() {
             var frames = node.frames;
             var frame = frames[st.seriesStep % frames.length];
             step.frame = frame;
             var tm = stepTiming(frame);
-            // Таймлайн шага ЖС: стартовый вид (Задержка 1) → переход (Показ) →
-            // окно ответа. Совпадает с таймерами ниже (delay1, длительность анимации,
-            // responseMs), поэтому окно таймингов идёт вровень с картинкой.
+            // Таймлайн шага ЖС: «Задержка 1» → переход («Показ») → «Ожидание ответа».
+            // Совпадает с таймерами ниже (delay1, длительность анимации, responseMs),
+            // поэтому окно таймингов идёт вровень с картинкой.
             step.timeline = makeTimeline(now(), [
                 { slot: 'delay1', ms: tm.delay1Ms },
                 { slot: 'show', ms: tm.durationMs },
                 { slot: 'response', ms: tm.responseMs }
             ]);
-            st.phase = PHASE.DELAY;
-            paintFrame(frame, 0);
+            if (tm.delay1Ms > 0) {
+                st.phase = PHASE.DELAY;
+                schedule(function () {
+                    startAnim(frame, tm);
+                }, tm.delay1Ms);
+                return;
+            }
+            startAnim(frame, tm);
+        }
+
+        function startAnim(frame, tm) {
+            if (st.phase === PHASE.DONE || !step || !node) return;
+            st.phase = PHASE.ANIM;
+            step.visible = true;
+            step.live = true;
+            step.shownAt = now();
+            if (host.voice) host.voice('look');
             emit('stimulus', {
                 nodeId: st.nodeId,
                 direction: st.direction,
                 t: 0,
                 dynamic: true,
-                frameIndex: st.seriesStep % frames.length
+                frameIndex: st.seriesStep % node.frames.length
             });
-            if (tm.delay1Ms > 0) {
-                schedule(function () {
-                    startAnim(frame, tm);
-                }, tm.delay1Ms);
-            } else {
-                startAnim(frame, tm);
-            }
-        }
-
-        function startAnim(frame, tm) {
-            st.phase = PHASE.ANIM;
             anim = {
                 frame: frame,
                 startAt: now(),
@@ -524,15 +572,18 @@
                 return;
             }
             rafId = null;
-            st.phase = PHASE.SHOW;
             emit('frame-end', { nodeId: st.nodeId, direction: st.direction, t: 1 });
+            // «Ожидание ответа»: стимул с экрана снят, но ответ ещё принимается.
             if (anim.responseMs > 0) {
+                if (step) step.visible = false;
+                st.phase = PHASE.RESPONSE;
+                if (host.hide) host.hide();
                 schedule(function () {
                     finishStep('timeout');
                 }, anim.responseMs);
-            } else {
-                finishStep('timeout');
+                return;
             }
+            finishStep('timeout');
         }
 
         // ---- завершение шага/серии/сессии ----
@@ -656,11 +707,13 @@
         }
 
         // Ответ пациента/редактора: значение = направление ('вверх', …).
-        // Принимается в любой активной фазе шага (статика, задержка, переход).
+        // Принимается, когда стимул уже показан: «Показ» (статика/переход ЖС) и
+        // «Ожидание ответа». В «Задержке 1» экран ещё пуст — ответ не принимается
+        // (как и после шага и на паузе).
         function answer(value) {
             if (st.phase === PHASE.IDLE || st.phase === PHASE.PAUSED || st.phase === PHASE.DONE) return false;
             if (!node || !node.requireAnswer) return false;
-            if (!step || step.answeredAt != null) return false;
+            if (!step || !step.live || step.answeredAt != null) return false;
             step.answer = value;
             step.answeredAt = now();
             finishStep(value === st.direction ? 'correct' : 'wrong');
@@ -712,10 +765,14 @@
                 animTick();
             } else if (node && step) {
                 // Хост вправе скрыть стимул на паузе (событие 'paused'), поэтому
-                // возврат рисует движок сам: «Задержка 1» — стартовый вид (t = 0),
-                // окно показа — последний кадр ЖС (t = 1) или статику узла.
-                if (step.frame) paintFrame(step.frame, st.phase === PHASE.SHOW ? 1 : 0);
-                else paintStatic();
+                // возврат рисует движок сам — но только если стимул должен быть на
+                // экране («Показ»). В «Задержке 1» и «Ожидании ответа» экран пустой.
+                if (step.visible) {
+                    if (step.frame) paintFrame(step.frame, 1);
+                    else paintStatic();
+                } else if (host.hide) {
+                    host.hide();
+                }
             }
             // Пауза застала «ожидание» (перед показом / после шага / у особого узла) —
             // продолжаем отложенное действие.

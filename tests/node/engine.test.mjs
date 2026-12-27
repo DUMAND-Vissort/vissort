@@ -136,9 +136,11 @@ test('статика: нет ответа → timeout по «Показ + Ожи
         program: staticProgram({ seriesSize: 1, duration: 5, response: 1 })
     });
     e.start();
+    // «Показ» 5 с заканчивается на 16-мс тике песочницы (5008), затем «Ожидание
+    // ответа» 1 с — шаг закрывается на следующем тике после 6000.
     sb.advance(5999);
     assert.equal(h.saved.length, 0);
-    sb.advance(1);
+    sb.advance(20);
     assert.equal(h.saved.length, 1);
     assert.equal(h.saved[0].outcome, 'timeout');
     assert.equal(h.saved[0].reactionTimeMs, null);
@@ -172,64 +174,66 @@ test('узел без ответа: направление фиксирован�
     assert.equal(h.saved[0].outcome, 'timeout');
 });
 
-// ==================== «ЗАДЕРЖКА 1» ВНУТРИ ШАГА (▶ редактора) ====================
-// host.delay1HoldsView: «Задержка 1» держит стартовый вид на экране перед КАЖДЫМ
-// шагом (как у кадра ЖС), а не паузой пустого экрана только перед узлом.
-test('статика + host.delay1HoldsView: «Задержка 1» держит стартовый вид на каждом шаге', () => {
+// ==================== СЛОТЫ ШАГА (ЗАДЕРЖКА 1 / ПОКАЗ / ОЖИДАНИЕ ОТВЕТА) ====================
+// Шаг серии — четыре слота подряд, одинаково у статики и у кадра ЖС:
+//   1. «Задержка 1» — пустой экран перед КАЖДЫМ шагом: стимул ещё не показан,
+//      ответы НЕ принимаются;
+//   2. «Показ» — стимул на экране (у ЖС это переход t 0 → 1), ответы идут;
+//   3. «Ожидание ответа» — стимул уже скрыт, но ответы ЕЩЁ принимаются;
+//   4. «Задержка 2» — пауза пустого экрана между шагами.
+test('«Задержка 1» — пустой экран без ответов, «Показ» — стимул и ответы, «Ожидание ответа» — без стимула', () => {
     const node = staticProgram({
         seriesSize: 2,
         durationMs: 400,
-        responseMs: 100,
+        responseMs: 300,
         delay1Ms: 500,
-        delay2Ms: 300
-    });
-    const h = makeHost();
-    h.host.delay1HoldsView = true;
-    const e = PE.create({ host: h.host, program: node });
-    e.start();
-
-    // пустой паузы перед узлом нет — стимул на экране сразу
-    assert.equal(e.getState().phase, 'show');
-    assert.equal(h.renders.length, 1);
-
-    // 500 («Задержка 1») + 400 («Показ») + 100 («Ожидание ответа») = 1000 мс
-    sb.advance(999);
-    assert.equal(h.saved.length, 0);
-    sb.advance(1);
-    assert.equal(h.saved.length, 1, 'первый шаг закрыт по таймауту');
-    assert.equal(h.saved[0].outcome, 'timeout');
-
-    // «Задержка 2» 300 мс — пауза, затем второй шаг снова со «Задержкой 1»
-    sb.advance(300);
-    assert.equal(h.renders.length, 2);
-    sb.advance(999);
-    assert.equal(h.saved.length, 1, 'второй шаг тоже держит «Задержку 1»');
-    sb.advance(1);
-    assert.equal(h.saved.length, 2);
-});
-
-test('без delay1HoldsView: «Задержка 1» — пауза перед узлом (как было у пациента)', () => {
-    const node = staticProgram({
-        seriesSize: 1,
-        durationMs: 400,
-        responseMs: 0,
-        delay1Ms: 500,
-        delay2Ms: 100
+        delay2Ms: 200
     });
     const h = makeHost();
     const e = PE.create({ host: h.host, program: node });
     e.start();
+    const dir = e.getState().direction;
 
-    assert.equal(e.getState().phase, 'wait', 'пауза перед узлом (goWait)');
-    assert.equal(h.renders.length, 0, 'сначала пустой экран, стимул ещё не показан');
+    // 1. «Задержка 1» (0.5 с): экран пустой, ответы не принимаются
+    assert.equal(e.getState().phase, 'delay');
+    assert.equal(h.renders.length, 0, 'в «Задержке 1» стимул ещё не показан');
+    assert.equal(e.answer(dir), false, 'в «Задержке 1» ответ не принимается');
     sb.advance(499);
     assert.equal(h.renders.length, 0);
+
+    // 2. «Показ» (0.4 с): стимул на экране, ответы принимаются
     sb.advance(1);
+    assert.equal(e.getState().phase, 'show');
     assert.equal(h.renders.length, 1);
+    assert.deepEqual(h.voices, ['look'], 'озвучка «Смотри» — вместе со стимулом, а не раньше');
     sb.advance(399);
     assert.equal(h.saved.length, 0);
+    const hiddenBefore = h.hidden;
+
+    // 3. «Ожидание ответа» (0.3 с): стимул скрыт, но ответ ещё принимается
     sb.advance(1);
-    assert.equal(h.saved.length, 1);
+    assert.equal(e.getState().phase, 'response');
+    assert.equal(h.hidden, hiddenBefore + 1, 'на «Ожидании ответа» стимул с экрана снят');
+    assert.equal(h.saved.length, 0, 'шаг ещё не закрыт — ответ ждём');
+    assert.equal(e.answer(dir), true, 'в «Ожидании ответа» ответ принимается');
+    const saved = sb.plain(h.saved[0]);
+    assert.equal(saved.outcome, 'correct');
+    assert.equal(saved.seriesStep, 0);
+    assert.equal(saved.reactionTimeMs, 400, 'время реакции — от появления стимула, без «Задержки 1»');
+
+    // 4. «Задержка 2» 200 мс — пустой экран, затем 2-й шаг снова со «Задержкой 1»
+    sb.advance(199);
+    assert.equal(h.renders.length, 1, '«Задержка 2» — пустой экран');
+    sb.advance(1);
+    assert.equal(e.getState().phase, 'delay');
+    sb.advance(500);
+    assert.equal(h.renders.length, 2, 'перед 2-м шагом «Задержка 1» тоже пустая');
+
+    // второй шаг закрывается по таймауту «Показ + Ожидание ответа»
+    sb.advance(1000);
+    assert.equal(h.saved.length, 2);
+    assert.equal(h.saved[1].outcome, 'timeout');
+    assert.equal(e.getState().phase, 'done');
 });
 
 // ==================== ОКНО ТАЙМИНГОВ (getState().timing) ====================
@@ -238,7 +242,6 @@ test('без delay1HoldsView: «Задержка 1» — пауза перед �
 // от now() хоста (без отдельных таймеров на подсветку).
 test('окно таймингов: слоты шага идут по порядку, остаток убывает (статика)', () => {
     const h = makeHost();
-    h.host.delay1HoldsView = true;
     const e = PE.create({
         host: h.host,
         program: staticProgram({
@@ -251,16 +254,18 @@ test('окно таймингов: слоты шага идут по поряд�
     });
     e.start();
 
-    // «Задержка 1» — стартовый вид стоит 0.5 с
+    // «Задержка 1» — пустой экран 0.5 с (стимул ещё не показан)
     assert.deepEqual(sb.plain(e.getState().timing), { slot: 'delay1', remainingMs: 500, totalMs: 500 });
+    assert.equal(h.renders.length, 0, '«Задержка 1» — экран пустой');
     sb.advance(300);
     assert.deepEqual(sb.plain(e.getState().timing), { slot: 'delay1', remainingMs: 200, totalMs: 500 });
 
-    // «Показ» — 1.0 с
+    // «Показ» — 1.0 с, стимул на экране
     sb.advance(300);
     assert.deepEqual(sb.plain(e.getState().timing), { slot: 'show', remainingMs: 900, totalMs: 1000 });
+    assert.equal(h.renders.length, 1, '«Показ» — стимул на экране');
 
-    // «Ожидание ответа» — 0.4 с
+    // «Ожидание ответа» — 0.4 с, стимул уже скрыт
     sb.advance(900);
     assert.deepEqual(sb.plain(e.getState().timing), { slot: 'response', remainingMs: 400, totalMs: 400 });
     sb.advance(100);
@@ -313,7 +318,7 @@ test('окно таймингов: ЖС-шаг по слотам, пауза з�
 });
 
 // ==================== ЖИВОЙ СТИМУЛ ====================
-test('ЖС: «Задержка 1» → переход t 0→1 → второй кадр серии → конец серии', () => {
+test('ЖС: «Задержка 1» (пусто) → переход t 0→1 → второй кадр серии → конец серии', () => {
     const f1 = frameSpec();
     const f2 = frameSpec({ lifecycle: { delay1: 0, duration: 1, responseTime: 0, delay2: 0 } });
     const node = staticProgram({
@@ -325,13 +330,14 @@ test('ЖС: «Задержка 1» → переход t 0→1 → второй �
     e.start();
     const dir = e.getState().direction;
 
-    // кадр 1, «Задержка 1»: на экране стартовый вид (t = 0)
+    // кадр 1, «Задержка 1»: экран пустой — кадр ещё не рисуется, ответы не идут
     assert.equal(e.getState().phase, 'delay');
-    assert.deepEqual(pick(h.renders[0]), expected(node, f1, 0, dir));
+    assert.equal(h.renders.length, 0, 'в «Задержке 1» кадр ЖС не рисуется');
+    assert.equal(e.answer(dir), false, 'в «Задержке 1» ответ не принимается');
 
     sb.advance(500);
     assert.equal(e.getState().phase, 'anim');
-    assert.deepEqual(pick(h.renders.at(-1)), expected(node, f1, 0, dir));
+    assert.deepEqual(pick(h.renders[0]), expected(node, f1, 0, dir));
 
     sb.advance(250);
     assert.deepEqual(pick(h.renders.at(-1)), expected(node, f1, 0.25, dir));
@@ -384,7 +390,6 @@ test('статика без «Динамики»: картинка — стар�
         params: { stimulusDynamic: { active: false, frames: [f] } }
     });
     const h = makeHost();
-    h.host.delay1HoldsView = true;
     const e = PE.create({ host: h.host, program: node });
     e.start();
     const dir = e.getState().direction;
@@ -456,23 +461,23 @@ test('ЖС + host.frameTimingFromNode: тайминги шага — из узл
         params: { stimulusDynamic: { active: true, frames: [f1, f2] } }
     });
     const h = makeHost();
-    h.host.delay1HoldsView = true; // как в хосте ▶ редактора (app-player.js)
-    h.host.frameTimingFromNode = true;
+    h.host.frameTimingFromNode = true; // как в хосте ▶ редактора (app-player.js)
     const e = PE.create({ host: h.host, program: node });
     e.start();
     const dir = e.getState().direction;
+    // «Задержка 1» 300 мс из узла (у кадра было бы 500): пока пустой экран
     assert.equal(e.getState().phase, 'delay');
-    assert.deepEqual(pick(h.renders[0]), expected(node, f1, 0, dir));
-
-    // «Задержка 1» 300 мс из узла (у кадра было бы 500)
+    assert.equal(h.renders.length, 0, 'в «Задержке 1» кадр ещё не рисуется');
     sb.advance(299);
     assert.equal(e.getState().phase, 'delay');
     sb.advance(1);
     assert.equal(e.getState().phase, 'anim');
+    assert.deepEqual(pick(h.renders[0]), expected(node, f1, 0, dir));
 
     // переход 400 мс из узла (у кадра было бы 1000)
     sb.advance(400);
-    assert.equal(e.getState().phase, 'show');
+    // «Ожидание ответа»: стимул с экрана снят, но ответ ещё ждём
+    assert.equal(e.getState().phase, 'response');
     assert.equal(h.events.filter((x) => x.type === 'frame-end').length, 1);
     assert.equal(h.saved.length, 0);
 
@@ -510,7 +515,7 @@ test('без frameTimingFromNode: ЖС-кадр играет по своему l
     sb.advance(1);
     assert.equal(e.getState().phase, 'anim');
     sb.advance(1000);
-    assert.equal(e.getState().phase, 'show');
+    assert.equal(e.getState().phase, 'response');
     assert.equal(h.saved.length, 0);
     sb.advance(249);
     assert.equal(h.saved.length, 0);
@@ -583,7 +588,7 @@ test('пауза: возврат перерисовывает статичный
     assert.equal(h.saved[0].outcome, 'timeout');
 });
 
-test('пауза: возврат в окно ответа ЖС рисует последний кадр (t = 1)', () => {
+test('пауза: возврат в «Ожидание ответа» не рисует стимул — ответ всё ещё принимается', () => {
     const f = frameSpec({ lifecycle: { delay1: 0, duration: 1, responseTime: 5, delay2: 0 } });
     const node = staticProgram({ seriesSize: 1, params: { stimulusDynamic: { active: true, frames: [f] } } });
     const h = makeHost();
@@ -591,18 +596,20 @@ test('пауза: возврат в окно ответа ЖС рисует по
     e.start();
     const dir = e.getState().direction;
 
-    sb.advance(1000); // t = 1 → окно показа ответа
-    assert.equal(e.getState().phase, 'show');
+    sb.advance(1000); // t = 1 → «Ожидание ответа»: стимул скрыт
+    assert.equal(e.getState().phase, 'response');
+    assert.equal(h.hidden, 1, 'на «Ожидании ответа» стимул снят с экрана');
 
     assert.equal(e.pause(), true);
     const before = h.renders.length;
     assert.equal(e.resume(), true);
-    assert.equal(h.renders.length, before + 1, 'resume рисует текущий кадр');
-    assert.deepEqual(pick(h.renders.at(-1)), expected(node, f, 1, dir));
+    assert.equal(h.renders.length, before, 'возврат в «Ожидание ответа» стимул не рисует');
+    assert.equal(e.getState().phase, 'response');
 
-    sb.advance(5000);
+    // ответ в окне ответа, как и до паузы, закрывает шаг
+    assert.equal(e.answer(dir), true);
     assert.equal(h.saved.length, 1);
-    assert.equal(h.saved[0].outcome, 'timeout');
+    assert.equal(h.saved[0].outcome, 'correct');
 });
 
 test('stop: серия прерывается, таймеры сняты', () => {
