@@ -230,8 +230,10 @@ async function decodeTextFile(file) {
     return decodeTextBuffer(await file.arrayBuffer());
 }
 async function loadSivtsevFont() {
-    const FONT_URL = 'https://cdn.jsdelivr.net/gh/shoorick/sivtsev-font@master/Sivtsev-Eye-Chart.otf';
-    const KEY = 'sivtsevFontLoaded';
+    // локальный файл: cdn.jsdelivr.net отдаёт 403 (Cloudflare-челлендж); ключ новый, чтобы
+    // клиенты со старым «sivtsevFontLoaded = true» перезагрузили шрифт с нашего домена
+    const FONT_URL = '/assets/fonts/Sivtsev-Eye-Chart.otf';
+    const KEY = 'sivtsevFontLocal';
     if (localStorage.getItem(KEY) === 'true') return;
     let loaded = false;
     if (document.fonts && document.fonts.forEach) {

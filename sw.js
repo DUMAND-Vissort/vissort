@@ -59,6 +59,13 @@ const PRECACHE_URLS = [
     // вендорные библиотеки (раньше грузились с cdn.jsdelivr.net — он отдаёт 403/челлендж)
     '/supabase.min.js',
     '/jszip.min.js',
+    '/face-api.min.js',
+    // face-api: веса моделей и шрифт Сивцева — локально (cdn.jsdelivr.net отдаёт 403/челлендж)
+    '/models/tiny_face_detector_model-weights_manifest.json',
+    '/models/tiny_face_detector_model-shard1',
+    '/models/face_landmark_68_model-weights_manifest.json',
+    '/models/face_landmark_68_model-shard1',
+    '/assets/fonts/Sivtsev-Eye-Chart.otf',
     '/favicon.svg',
     '/site.webmanifest',
     '/player.webmanifest',
@@ -180,7 +187,8 @@ self.addEventListener('fetch', (event) => {
         return; // остальное — напрямую
     }
 
-    // ---------- 2. jsDelivr (Sivtsev, JSZip, face-api) ----------
+    // ---------- 2. jsDelivr — legacy (библиотеки, веса и шрифт переехали в репозиторий;
+    // ветка остаётся для клиентов со старым HTML в кэше) ----------
     if (url.hostname === 'cdn.jsdelivr.net') {
         event.respondWith(staleWhileRevalidate(request, CACHE_RUNTIME));
         return;

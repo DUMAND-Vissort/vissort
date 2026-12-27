@@ -326,7 +326,7 @@ async function loadFaceApiModels() {
             await faceapi.tf.ready();
         } catch (e) {}
     }
-    const M = 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
+    const M = '/models';
     await faceapi.nets.tinyFaceDetector.loadFromUri(M);
     await faceapi.nets.faceLandmark68Net.loadFromUri(M);
 }

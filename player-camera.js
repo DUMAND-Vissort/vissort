@@ -212,34 +212,18 @@
         }
         if (faceapi.tf) {
             var _actual = 'none';
+            // wasm-бэкенд грузился с cdn.jsdelivr.net (403) — работаем на cpu, как app-blink-camera.js
             try {
-                if (faceapi.tf.wasm) {
-                    var _wasmDir = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@1.7.4/dist/';
-                    if (typeof faceapi.tf.wasm.setWasmPath === 'function')
-                        faceapi.tf.wasm.setWasmPath(_wasmDir);
-                    else if (typeof faceapi.tf.wasm.setWasmPaths === 'function')
-                        faceapi.tf.wasm.setWasmPaths(_wasmDir);
-                    await faceapi.tf.setBackend('wasm');
-                    await faceapi.tf.ready();
-                    _actual = (faceapi.tf.getBackend && faceapi.tf.getBackend()) || 'unknown';
-                    if (_actual !== 'wasm') _actual = 'none';
-                }
+                await faceapi.tf.setBackend('cpu');
+                await faceapi.tf.ready();
+                _actual = 'cpu';
             } catch (e) {
-                VLog.warn('[cam] wasm backend failed:', e && e.message ? e.message : e);
-            }
-            if (_actual !== 'wasm') {
-                try {
-                    await faceapi.tf.setBackend('cpu');
-                    await faceapi.tf.ready();
-                    _actual = 'cpu';
-                } catch (e) {
-                    VLog.warn('[cam] cpu backend also failed:', e && e.message ? e.message : e);
-                }
+                VLog.warn('[cam] cpu backend failed:', e && e.message ? e.message : e);
             }
             window.camStats.backend = _actual;
             VLog.log('[cam] backend =', _actual);
         }
-        const M = 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
+        const M = '/models';
         await faceapi.nets.tinyFaceDetector.loadFromUri(M);
         await faceapi.nets.faceLandmark68Net.loadFromUri(M);
     }
