@@ -193,6 +193,7 @@
         var paused = null; // { phase } — фаза до паузы
         var waitFn = null; // продолжение, отложенное до таймера/возврата с паузы
         var waitMs = 0;
+        var waitSlot = null; // слот ожидания для окна таймингов: 'delay1' | 'delay2' | null
 
         // ---- служебное ----
         function now() {
@@ -203,7 +204,13 @@
         }
         function schedule(fn, ms) {
             unschedule();
-            pending = { fn: fn, startedAt: now(), remaining: Math.max(0, ms || 0), id: null };
+            pending = {
+                fn: fn,
+                startedAt: now(),
+                remaining: Math.max(0, ms || 0),
+                total: Math.max(0, ms || 0),
+                id: null
+            };
             pending.id = host.schedule(function () {
                 var p = pending;
                 pending = null;
@@ -221,6 +228,55 @@
         function cancelRaf() {
             if (rafId != null && host.cancelRaf) host.cancelRaf(rafId);
             rafId = null;
+        }
+
+        // ---- таймлайн шага (окно таймингов плеера) ----
+        // getState().timing показывает, какая часть шага идёт СЕЙЧАС и сколько в ней
+        // осталось: { slot, remainingMs, totalMs }, где slot — 'delay1' | 'show' |
+        // 'response' | 'delay2' (те же «Задержка 1 / Показ / Ожидание ответа /
+        // Задержка 2», что в инспекторе). Время берётся от now() хоста, поэтому
+        // окно обновляется в реальном времени без единого лишнего таймера:
+        // границы слотов известны с начала шага (step.timeline), а «Задержка 2» —
+        // это ожидание goWait(..., 'delay2') между шагами.
+        function makeTimeline(t0, parts) {
+            var tl = [];
+            var at = t0;
+            (parts || []).forEach(function (p) {
+                var ms = Math.max(0, p && p.ms ? p.ms : 0);
+                if (ms > 0) tl.push({ slot: p.slot, from: at, to: at + ms });
+                at += ms;
+            });
+            return tl;
+        }
+        function slotAt(tl, t) {
+            if (!tl || !tl.length) return null;
+            for (var i = 0; i < tl.length; i++) {
+                if (t < tl[i].to) {
+                    return {
+                        slot: tl[i].slot,
+                        remainingMs: Math.max(0, tl[i].to - Math.max(t, tl[i].from)),
+                        totalMs: tl[i].to - tl[i].from
+                    };
+                }
+            }
+            var last = tl[tl.length - 1];
+            return { slot: last.slot, remainingMs: 0, totalMs: last.to - last.from };
+        }
+        function timingNow() {
+            if (st.phase === PHASE.PAUSED && paused && paused.timing) return paused.timing;
+            var t = now();
+            if (step && step.timeline) {
+                var s = slotAt(step.timeline, t);
+                if (s) return s;
+            }
+            if (pending && waitSlot) {
+                return {
+                    slot: waitSlot,
+                    remainingMs: Math.max(0, pending.remaining - (t - pending.startedAt)),
+                    totalMs: pending.total != null ? pending.total : pending.remaining
+                };
+            }
+            return null;
         }
 
         // ---- направление показа ----
@@ -279,10 +335,12 @@
         // ---- отложенное продолжение ----
         // Отложить продолжение на ms: ms <= 0 — сразу (без таймера), иначе таймером.
         // Если хост поставил паузу (в т.ч. прямо в обработчике события), продолжение
-        // запоминается и запустится из resume().
-        function goWait(fn, ms) {
+        // запоминается и запустится из resume(). slot — метка паузы для окна
+        // таймингов ('delay1' / 'delay2' / null).
+        function goWait(fn, ms, slot) {
             waitFn = fn || null;
             waitMs = Math.max(0, ms || 0);
+            waitSlot = slot || null;
             if (st.phase === PHASE.PAUSED) {
                 if (paused) paused.phase = PHASE.WAIT;
                 return;
@@ -343,6 +401,7 @@
                 // Узел играет хост (сравнение / чтение / ЖС): движок ждёт specialDone().
                 waitFn = null;
                 waitMs = 0;
+                waitSlot = null;
                 st.phase = PHASE.WAIT;
                 emit('special-node', { nodeId: node.id, type: node.type });
                 return;
@@ -352,7 +411,7 @@
             // (`host.delay1HoldsView`) — тогда перед каждым шагом на экране стоит
             // стартовый вид delay1Ms: так работает ▶ редактора (одинаково с «Динамикой»
             // и без неё), и «Задержка 1» не теряется на 2-м и следующих шагах серии.
-            goWait(playStep, host.delay1HoldsView ? 0 : node.delay1Ms);
+            goWait(playStep, host.delay1HoldsView ? 0 : node.delay1Ms, 'delay1');
         }
 
         function playStep() {
@@ -380,9 +439,16 @@
         // без «Динамики» значений переменных никто не меняет.
         function playStaticStep() {
             st.phase = PHASE.SHOW;
+            var hold = host.delay1HoldsView ? node.delay1Ms : 0;
+            // Таймлайн шага: стартовый вид (Задержка 1) → показ → ожидание ответа.
+            // Один таймер на весь шаг, поэтому границы слотов считаем от его старта.
+            step.timeline = makeTimeline(now(), [
+                { slot: 'delay1', ms: hold },
+                { slot: 'show', ms: node.durationMs },
+                { slot: 'response', ms: node.responseMs }
+            ]);
             paintStatic();
             emit('stimulus', { nodeId: st.nodeId, direction: st.direction, t: 0, dynamic: false });
-            var hold = host.delay1HoldsView ? node.delay1Ms : 0;
             schedule(
                 function () {
                     finishStep('timeout');
@@ -411,6 +477,14 @@
             var frame = frames[st.seriesStep % frames.length];
             step.frame = frame;
             var tm = stepTiming(frame);
+            // Таймлайн шага ЖС: стартовый вид (Задержка 1) → переход (Показ) →
+            // окно ответа. Совпадает с таймерами ниже (delay1, длительность анимации,
+            // responseMs), поэтому окно таймингов идёт вровень с картинкой.
+            step.timeline = makeTimeline(now(), [
+                { slot: 'delay1', ms: tm.delay1Ms },
+                { slot: 'show', ms: tm.durationMs },
+                { slot: 'response', ms: tm.responseMs }
+            ]);
             st.phase = PHASE.DELAY;
             paintFrame(frame, 0);
             emit('stimulus', {
@@ -497,17 +571,17 @@
                 if (st.seriesStep === 0 && st.seriesNoAnswer >= node.seriesSize) {
                     emit('no-answers', { nodeId: st.nodeId, seriesSize: node.seriesSize });
                     pause();
-                    goWait(playStep, node.delay2Ms);
+                    goWait(playStep, node.delay2Ms, 'delay2');
                     return;
                 }
-                goWait(playStep, node.delay2Ms);
+                goWait(playStep, node.delay2Ms, 'delay2');
                 return;
             }
 
             if (outcome === 'correct') st.seriesCorrect++;
             st.seriesStep++;
             if (st.seriesStep >= node.seriesSize) finishSeries(outcome);
-            else goWait(playStep, node.delay2Ms);
+            else goWait(playStep, node.delay2Ms, 'delay2');
         }
 
         function finishSeries(outcome) {
@@ -533,7 +607,7 @@
                 st.seriesStep = 0;
                 st.seriesCorrect = 0;
                 st.seriesNoAnswer = 0;
-                goWait(playStep, node.delay2Ms);
+                goWait(playStep, node.delay2Ms, 'delay2');
                 return;
             }
 
@@ -553,6 +627,7 @@
             cancelRaf();
             waitFn = null;
             waitMs = 0;
+            waitSlot = null;
             anim = null;
             step = null;
             st.phase = PHASE.DONE;
@@ -575,6 +650,7 @@
             paused = null;
             waitFn = null;
             waitMs = 0;
+            waitSlot = null;
             startNode(program.start);
             return engine;
         }
@@ -593,7 +669,8 @@
 
         function pause() {
             if (st.phase === PHASE.IDLE || st.phase === PHASE.PAUSED || st.phase === PHASE.DONE) return false;
-            paused = { phase: st.phase };
+            // Слот с остатком на момент паузы — окно таймингов замирает вместе с шагом.
+            paused = { phase: st.phase, at: now(), timing: timingNow() };
             if (pending) {
                 if (pending.id != null && host.cancel) host.cancel(pending.id);
                 pending.id = null;
@@ -610,8 +687,18 @@
 
         function resume() {
             if (st.phase !== PHASE.PAUSED || !paused) return false;
+            var pausedAt = paused.at != null ? paused.at : now();
             st.phase = paused.phase;
             paused = null;
+            // Таймлайн шага сдвигается на длительность паузы: слот и остаток в окне
+            // таймингов продолжают с того же места, что и таймеры/анимация.
+            var shift = Math.max(0, now() - pausedAt);
+            if (step && step.timeline && shift > 0) {
+                step.timeline.forEach(function (seg) {
+                    seg.from += shift;
+                    seg.to += shift;
+                });
+            }
             if (pending) {
                 pending.startedAt = now();
                 pending.id = host.schedule(function () {
@@ -677,6 +764,7 @@
             step = null;
             waitFn = null;
             waitMs = 0;
+            waitSlot = null;
             if (host.hide) host.hide();
             st.phase = PHASE.WAIT;
             emit('held', { nodeId: st.nodeId });
@@ -693,6 +781,7 @@
             step = null;
             waitFn = null;
             waitMs = 0;
+            waitSlot = null;
             st.phase = PHASE.WAIT;
             playStep();
             return true;
@@ -707,6 +796,7 @@
             paused = null;
             waitFn = null;
             waitMs = 0;
+            waitSlot = null;
             node = null;
             st.phase = PHASE.DONE;
             emit('stopped', {});
@@ -726,7 +816,10 @@
                 direction: st.direction,
                 lastDirection: st.lastDirection,
                 special: node ? !!node.special : false,
-                kind: program.kind
+                kind: program.kind,
+                // Что идёт прямо сейчас: { slot, remainingMs, totalMs } | null.
+                // slot: 'delay1' | 'show' | 'response' | 'delay2' — см. timingNow().
+                timing: timingNow()
             };
         }
 

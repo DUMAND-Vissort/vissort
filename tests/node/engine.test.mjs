@@ -232,6 +232,86 @@ test('без delay1HoldsView: «Задержка 1» — пауза перед �
     assert.equal(h.saved.length, 1);
 });
 
+// ==================== ОКНО ТАЙМИНГОВ (getState().timing) ====================
+// Плеер показывает «Задержка 1 / Показ / Ожидание ответа / Задержка 2» в
+// реальном времени: движок отдаёт активный слот и остаток в нём, посчитанные
+// от now() хоста (без отдельных таймеров на подсветку).
+test('окно таймингов: слоты шага идут по порядку, остаток убывает (статика)', () => {
+    const h = makeHost();
+    h.host.delay1HoldsView = true;
+    const e = PE.create({
+        host: h.host,
+        program: staticProgram({
+            seriesSize: 2,
+            durationMs: 1000,
+            responseMs: 400,
+            delay1Ms: 500,
+            delay2Ms: 700
+        })
+    });
+    e.start();
+
+    // «Задержка 1» — стартовый вид стоит 0.5 с
+    assert.deepEqual(sb.plain(e.getState().timing), { slot: 'delay1', remainingMs: 500, totalMs: 500 });
+    sb.advance(300);
+    assert.deepEqual(sb.plain(e.getState().timing), { slot: 'delay1', remainingMs: 200, totalMs: 500 });
+
+    // «Показ» — 1.0 с
+    sb.advance(300);
+    assert.deepEqual(sb.plain(e.getState().timing), { slot: 'show', remainingMs: 900, totalMs: 1000 });
+
+    // «Ожидание ответа» — 0.4 с
+    sb.advance(900);
+    assert.deepEqual(sb.plain(e.getState().timing), { slot: 'response', remainingMs: 400, totalMs: 400 });
+    sb.advance(100);
+    assert.deepEqual(sb.plain(e.getState().timing), { slot: 'response', remainingMs: 300, totalMs: 400 });
+
+    // Ответ → перерыв между шагами идёт как «Задержка 2»
+    assert.equal(e.answer(e.getState().direction), true);
+    assert.deepEqual(sb.plain(e.getState().timing), { slot: 'delay2', remainingMs: 700, totalMs: 700 });
+    sb.advance(200);
+    assert.deepEqual(sb.plain(e.getState().timing), { slot: 'delay2', remainingMs: 500, totalMs: 700 });
+
+    // 2-й шаг снова начинается с «Задержки 1» (таймер срабатывает на 16-мс тике
+    // песочницы, поэтому остаток сверяем с допуском)
+    sb.advance(600);
+    const t2 = sb.plain(e.getState().timing);
+    assert.equal(t2.slot, 'delay1');
+    assert.equal(t2.totalMs, 500);
+    assert.ok(Math.abs(t2.remainingMs - 400) <= 16, `остаток «Задержки 1» ≈ 400 мс, а не ${t2.remainingMs}`);
+});
+
+test('окно таймингов: ЖС-шаг по слотам, пауза замирает и продолжает с того же места', () => {
+    const f = frameSpec({ lifecycle: { delay1: 0.5, duration: 1, responseTime: 0.3, delay2: 0 } });
+    const node = staticProgram({ seriesSize: 1, params: { stimulusDynamic: { active: true, frames: [f] } } });
+    const h = makeHost();
+    const e = PE.create({ host: h.host, program: node });
+    e.start();
+
+    assert.deepEqual(sb.plain(e.getState().timing), { slot: 'delay1', remainingMs: 500, totalMs: 500 });
+    sb.advance(500);
+    // переход t 0→1 — это «Показ»
+    assert.deepEqual(sb.plain(e.getState().timing), { slot: 'show', remainingMs: 1000, totalMs: 1000 });
+    sb.advance(400);
+    assert.deepEqual(sb.plain(e.getState().timing), { slot: 'show', remainingMs: 600, totalMs: 1000 });
+
+    // Пауза в середине «Показа»: окно таймингов стоит
+    e.pause();
+    assert.equal(e.getState().phase, 'paused');
+    assert.deepEqual(sb.plain(e.getState().timing), { slot: 'show', remainingMs: 600, totalMs: 1000 });
+    sb.advance(2000);
+    assert.deepEqual(sb.plain(e.getState().timing), { slot: 'show', remainingMs: 600, totalMs: 1000 });
+
+    // После возврата остаток идёт с того же места, затем «Ожидание ответа»
+    e.resume();
+    assert.deepEqual(sb.plain(e.getState().timing), { slot: 'show', remainingMs: 600, totalMs: 1000 });
+    sb.advance(600);
+    assert.deepEqual(sb.plain(e.getState().timing), { slot: 'response', remainingMs: 300, totalMs: 300 });
+    sb.advance(300);
+    assert.equal(h.saved.length, 1);
+    assert.equal(e.getState().timing, null, 'после конца серии активного слота нет');
+});
+
 // ==================== ЖИВОЙ СТИМУЛ ====================
 test('ЖС: «Задержка 1» → переход t 0→1 → второй кадр серии → конец серии', () => {
     const f1 = frameSpec();

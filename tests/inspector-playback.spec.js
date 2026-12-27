@@ -511,6 +511,74 @@ test.describe('Сценарий в инспекторе: проигрывани�
         expect(segs[segs.indexOf(gap) + 1]?.on, 'второй шаг серии').toBe(true);
     });
 
+    // Окно таймингов плеера (#my-player-info): «Задержка 1 / Показ / Ожидание ответа /
+    // Задержка 2» в реальном времени — активный слот подсвечен и показывает остаток.
+    // Слоты и остаток берутся из движка (getState().timing), поэтому окно идёт вровень
+    // с тем, что играется, а не по отдельному таймеру.
+    test('окно таймингов в плеере идёт по слотам шага в реальном времени', async ({ page }) => {
+        await openAdmin(page);
+        // «Динамика» снята: тайминги — 0.6 / 0.4 / 0.3 / 0.5 с, серия из 3 шагов
+        await singleNodeScenario(page, {
+            dynOn: false,
+            fields: { 'dyn-delay1': 0.6, 'dyn-duration': 0.4, 'dyn-response': 0.3, 'dyn-delay2': 0.5 }
+        });
+
+        await page.evaluate(() => {
+            window.__info = [];
+            window.__infoTimer = setInterval(() => {
+                const box = document.getElementById('my-player-info');
+                if (!box) return;
+                const on = Array.from(box.children).find((d) => d.textContent.startsWith('▶'));
+                const m = on ? on.textContent.match(/▶\s+(.+?):\s+[\d.]+\s+с\s+→\s+([\d.]+)/) : null;
+                window.__info.push({ slot: m ? m[1] : '', rem: m ? parseFloat(m[2]) : null });
+            }, 50);
+        });
+        await page.click('#btn-player');
+        await page.waitForTimeout(2500);
+        const info = await page.evaluate(() => {
+            clearInterval(window.__infoTimer);
+            return window.__info;
+        });
+
+        // порядок слотов: Задержка 1 → Показ → Ожидание ответа → Задержка 2 → 2-й шаг
+        const seq = [];
+        info.forEach((s) => {
+            if (s.slot && seq[seq.length - 1] !== s.slot) seq.push(s.slot);
+        });
+        expect(seq.slice(0, 5)).toEqual([
+            'Задержка 1',
+            'Показ',
+            'Ожидание ответа',
+            'Задержка 2',
+            'Задержка 1'
+        ]);
+
+        // остаток в «Задержке 1» убывает от 0.6 с к нулю (шаг выборки 50 мс → 0.1 с)
+        const firstRun = [];
+        for (const s of info) {
+            if (s.slot === 'Задержка 1' && s.rem != null) firstRun.push(s.rem);
+            else if (firstRun.length) break;
+        }
+        expect(firstRun.length, '«Задержка 1» попала в выборку').toBeGreaterThanOrEqual(4);
+        for (let i = 1; i < firstRun.length; i++) {
+            expect(firstRun[i], 'остаток не растёт').toBeLessThanOrEqual(firstRun[i - 1]);
+        }
+        expect(firstRun[0], 'старт «Задержки 1» — 0.6 с').toBeGreaterThan(0.2);
+        expect(firstRun[0]).toBeLessThanOrEqual(0.6);
+        expect(firstRun[firstRun.length - 1], 'к концу слота остаток меньше').toBeLessThan(0.3);
+
+        // полные длительности слотов — те же, что заданы в инспекторе
+        const boxText = await page.evaluate(() => document.getElementById('my-player-info').textContent);
+        expect(boxText).toContain('Задержка 1: 0.6 с');
+        expect(boxText).toContain('Показ: 0.4 с');
+        expect(boxText).toContain('Ожидание ответа: 0.3 с');
+        expect(boxText).toContain('Задержка 2: 0.5 с');
+
+        // выход в редактор убирает окно
+        await page.click('#btn-exit-player');
+        expect(await page.evaluate(() => !!document.getElementById('my-player-info'))).toBe(false);
+    });
+
     // С «Динамикой» «Задержка 1» применялась дважды на первом шаге: пустой экран
     // (node.delay1Ms) + удержание стартового вида (frame.lifecycle.delay1), а на
     // следующих шагах — один раз. Теперь один раз перед каждым шагом.

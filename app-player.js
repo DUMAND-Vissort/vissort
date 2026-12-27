@@ -355,6 +355,21 @@
             )
         );
 
+        // Окно таймингов (#my-player-info) берёт полные длительности слотов из тех же
+        // мс-полей узла, по которым его играет движок (programNodes выше), а «что идёт
+        // сейчас + остаток» — из самого движка (getState().timing).
+        const timingById = new Map(
+            programNodes.map((n) => [
+                String(n.id),
+                {
+                    delay1: n.delay1Ms || 0,
+                    show: n.durationMs || 0,
+                    response: n.responseMs || 0,
+                    delay2: n.delay2Ms || 0
+                }
+            ])
+        );
+
         const host = {
             now: () => (global.performance ? global.performance.now() : Date.now()),
             schedule: (fn, ms) => setTimeout(fn, ms),
@@ -419,6 +434,57 @@
         });
         document.body.appendChild(myArrows);
 
+        // ==================== ОКНО ТАЙМИНГОВ ====================
+        // «Задержка 1 / Показ / Ожидание ответа / Задержка 2» в реальном времени:
+        // активный слот подсвечен и показывает остаток, как он идёт по таймеру.
+        // Источник — движок (getState().timing), поэтому окно показывает ровно то,
+        // что играется: статика, ЖС, пауза (замирает), «Задержка 2» между шагами.
+        const TIMING_ROWS = [
+            ['delay1', 'Задержка 1'],
+            ['show', 'Показ'],
+            ['response', 'Ожидание ответа'],
+            ['delay2', 'Задержка 2']
+        ];
+        const secs = (ms) => `${(Math.max(0, ms) / 1000).toFixed(1)} с`;
+
+        const oldInfo = document.getElementById('my-player-info');
+        if (oldInfo) oldInfo.remove();
+
+        const infoBox = document.createElement('div');
+        infoBox.id = 'my-player-info';
+        infoBox.style.cssText = `
+            position: fixed; top: 20px; left: 20px; z-index: 10005;
+            min-width: 250px; padding: 8px 12px; border-radius: 8px;
+            background: rgba(0, 0, 0, 0.75); border: 1px solid #3f3f46;
+            color: #e5e7eb; font: 12px/1.6 Consolas, 'Courier New', monospace;
+            pointer-events: none; white-space: nowrap;
+        `;
+        document.body.appendChild(infoBox);
+
+        function renderInfo() {
+            const st = engine.getState();
+            const totals = timingById.get(String(st.nodeId)) || null;
+            const timing = st.timing || null;
+            const head =
+                `Шаг ${st.seriesSize ? Math.min(st.seriesStep + 1, st.seriesSize) : st.seriesStep + 1}/${
+                    st.seriesSize || '—'
+                }` + (st.phase === 'paused' ? ' · ПАУЗА' : '');
+            let html = `<div style="color:#9ca3af;margin-bottom:4px;">${head}</div>`;
+            TIMING_ROWS.forEach(([key, label]) => {
+                const total = totals ? totals[key] : 0;
+                const on = !!timing && timing.slot === key;
+                const color = on ? '#fde047' : '#94a3b8';
+                const rest = on ? ` → ${secs(timing.remainingMs)}` : '';
+                html +=
+                    `<div style="color:${color};${on ? 'font-weight:bold;' : ''}">` +
+                    `${on ? '▶ ' : '&nbsp;&nbsp;'}${label}: ${total > 0 ? secs(total) : '—'}${rest}</div>`;
+            });
+            infoBox.innerHTML = html;
+        }
+
+        const infoTimer = setInterval(renderInfo, 50);
+        renderInfo();
+
         // Один слушатель на запуск (в v10 он добавлялся на каждый шаг и снимался
         // только по таймауту — после ответа оставался висеть).
         function onKeyDown(e) {
@@ -438,6 +504,8 @@
 
         function cleanupUi() {
             hidePauseModal();
+            clearInterval(infoTimer);
+            infoBox.remove();
             if (stimDisplay) stimDisplay.style.display = 'none';
             if (canvas) canvas.style.display = 'block';
             if (myArrows) myArrows.style.display = 'none';
