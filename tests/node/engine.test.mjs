@@ -197,6 +197,7 @@ test('«Задержка 1» — пустой экран без ответов, 
     // 1. «Задержка 1» (0.5 с): экран пустой, ответы не принимаются
     assert.equal(e.getState().phase, 'delay');
     assert.equal(h.renders.length, 0, 'в «Задержке 1» стимул ещё не показан');
+    assert.equal(e.getState().stepNumber, 1, 'счётчик шагов идёт с начала «Задержки 1»');
     assert.equal(e.answer(dir), false, 'в «Задержке 1» ответ не принимается');
     sb.advance(499);
     assert.equal(h.renders.length, 0);
@@ -221,11 +222,15 @@ test('«Задержка 1» — пустой экран без ответов, 
     assert.equal(saved.seriesStep, 0);
     assert.equal(saved.reactionTimeMs, 400, 'время реакции — от появления стимула, без «Задержки 1»');
 
-    // 4. «Задержка 2» 200 мс — пустой экран, затем 2-й шаг снова со «Задержкой 1»
+    // 4. «Задержка 2» 200 мс — пустой экран, затем 2-й шаг снова со «Задержкой 1».
+    // Счётчик шагов: всю «Задержку 2» это ещё сыгранный 1-й шаг, а 2-й номер
+    // появляется ровно с началом «Задержки 1» следующего шага.
     sb.advance(199);
     assert.equal(h.renders.length, 1, '«Задержка 2» — пустой экран');
+    assert.equal(e.getState().stepNumber, 1, 'в «Задержке 2» счётчик ещё на сыгранном шаге');
     sb.advance(1);
     assert.equal(e.getState().phase, 'delay');
+    assert.equal(e.getState().stepNumber, 2, 'номер шага сменился в начале «Задержки 1»');
     sb.advance(500);
     assert.equal(h.renders.length, 2, 'перед 2-м шагом «Задержка 1» тоже пустая');
 

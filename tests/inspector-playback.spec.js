@@ -528,9 +528,10 @@ test.describe('Сценарий в инспекторе: проигрывани�
             window.__infoTimer = setInterval(() => {
                 const box = document.getElementById('my-player-info');
                 if (!box) return;
+                const head = box.firstElementChild ? box.firstElementChild.textContent : '';
                 const on = Array.from(box.children).find((d) => d.textContent.startsWith('▶'));
                 const m = on ? on.textContent.match(/▶\s+(.+?):\s+[\d.]+\s+с\s+→\s+([\d.]+)/) : null;
-                window.__info.push({ slot: m ? m[1] : '', rem: m ? parseFloat(m[2]) : null });
+                window.__info.push({ head, slot: m ? m[1] : '', rem: m ? parseFloat(m[2]) : null });
             }, 50);
         });
         await page.click('#btn-player');
@@ -552,6 +553,13 @@ test.describe('Сценарий в инспекторе: проигрывани�
             'Задержка 2',
             'Задержка 1'
         ]);
+
+        // счётчик шагов идёт с начала «Задержки 1»: всю «Задержку 2» окно ещё
+        // показывает сыгранный шаг, а следующий номер появляется со сменой слота
+        const iGap = info.findIndex((s) => s.slot === 'Задержка 2');
+        expect(info[iGap].head, 'в «Задержке 2» счётчик на сыгранном шаге').toContain('Шаг 1/');
+        const iNext = info.findIndex((s, i) => i > iGap && s.slot === 'Задержка 1');
+        expect(info[iNext].head, 'номер шага сменился в начале «Задержки 1»').toContain('Шаг 2/');
 
         // остаток в «Задержке 1» убывает от 0.6 с к нулю (шаг выборки 50 мс → 0.1 с)
         const firstRun = [];

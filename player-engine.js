@@ -203,6 +203,7 @@
         var anim = null; // кадр ЖС в работе { frame, startAt, durationMs, elapsed, responseMs }
         var rafId = null;
         var step = null; // состояние шага { shownAt, answeredAt, answer, frame, live, visible, timeline }
+        var stepNumber = 0; // номер шага серии (1…N) для окна плеера, см. getState().stepNumber
         var paused = null; // { phase, at, timing } — фаза до паузы и слот на момент паузы
         var waitFn = null; // продолжение, отложенное до таймера/возврата с паузы
         var waitMs = 0;
@@ -403,6 +404,7 @@
             st.seriesIndex = 0;
             st.seriesCorrect = 0;
             st.seriesNoAnswer = 0;
+            stepNumber = 1;
             emit('node-started', {
                 nodeId: node.id,
                 type: node.type,
@@ -437,6 +439,10 @@
             if (st.seriesStep >= node.seriesSize) return finishSeries(null);
             st.direction = pickDirection(node);
             st.lastDirection = st.direction;
+            // Номер шага для окна плеера меняется ЗДЕСЬ — в начале «Задержки 1»
+            // (шаг начинается с неё), а не на закрытии предыдущего шага: иначе
+            // всю «Задержку 2» окно показывало бы уже следующий шаг.
+            stepNumber = st.seriesStep + 1;
             // live — ответы принимаются (со «Показа» до конца шага), visible — стимул
             // на экране (только «Показ»). До показа шаг уже есть (идёт «Задержка 1»),
             // поэтому окно таймингов видит слот, но экран ещё пустой.
@@ -696,6 +702,7 @@
             st.seriesCorrect = 0;
             st.seriesNoAnswer = 0;
             st.lastDirection = null;
+            stepNumber = 0;
             anim = null;
             step = null;
             paused = null;
@@ -874,6 +881,9 @@
                 lastDirection: st.lastDirection,
                 special: node ? !!node.special : false,
                 kind: program.kind,
+                // Номер идущего шага серии (1…N): меняется в начале «Задержки 1»,
+                // поэтому в «Задержке 2» ещё держится номер сыгранного шага.
+                stepNumber: stepNumber,
                 // Что идёт прямо сейчас: { slot, remainingMs, totalMs } | null.
                 // slot: 'delay1' | 'show' | 'response' | 'delay2' — см. timingNow().
                 timing: timingNow()

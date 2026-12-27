@@ -464,10 +464,12 @@
             const st = engine.getState();
             const totals = timingById.get(String(st.nodeId)) || null;
             const timing = st.timing || null;
-            const head =
-                `Шаг ${st.seriesSize ? Math.min(st.seriesStep + 1, st.seriesSize) : st.seriesStep + 1}/${
-                    st.seriesSize || '—'
-                }` + (st.phase === 'paused' ? ' · ПАУЗА' : '');
+            // Номер шага — из движка: он меняется в начале «Задержки 1», поэтому
+            // в «Задержке 2» окно ещё показывает сыгранный шаг, а не следующий.
+            const stepNo =
+                st.stepNumber ||
+                (st.seriesSize ? Math.min(st.seriesStep + 1, st.seriesSize) : st.seriesStep + 1);
+            const head = `Шаг ${stepNo}/${st.seriesSize || '—'}` + (st.phase === 'paused' ? ' · ПАУЗА' : '');
             let html = `<div style="color:#9ca3af;margin-bottom:4px;">${head}</div>`;
             TIMING_ROWS.forEach(([key, label]) => {
                 const total = totals ? totals[key] : 0;
