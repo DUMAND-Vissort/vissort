@@ -176,6 +176,7 @@ const startSampling = (page) =>
             const sd = document.getElementById('stim-display');
             const p = document.querySelector('#stim svg path');
             window.__samples.push({
+                t: Math.round(performance.now()),
                 fill: p ? (p.getAttribute('fill') || '').replace(/\s/g, '') : '',
                 bg: (sd?.style.backgroundColor || '').replace(/\s/g, '')
             });
@@ -215,16 +216,24 @@ const waitStimulusGone = (page) =>
 
 const rgbStr = (c) => `rgb(${c.r},${c.g},${c.b})`;
 
-// Отрезки «стимул на экране / скрыт» по выборке startSampling (шаг 40 мс):
-// [{ on, ms, at }] — at — начало отрезка от старта выборки, ms — длительность.
+// Отрезки «стимул на экране / скрыт» по выборке startSampling:
+// [{ on, ms, at }] — at — начало отрезка от первой выборки, ms — длительность.
 // Стимул на экране = в #stim есть svg path (fill не пустой).
-function segments(samples, step = 40) {
+// Длительности считаются по меткам времени выборок (performance.now), а не по
+// номинальному шагу 40 мс: под нагрузкой (CI) setInterval дрейфует, и «сетка 40 мс»
+// занижала слоты — «Показ 0.4 с» мерился как 0.28 с, пауза 1.3 с как 0.84 с (флейк).
+function segments(samples) {
     const out = [];
+    if (!samples.length) return out;
+    const t0 = samples[0].t;
     samples.forEach((s, i) => {
         const on = s.fill !== '';
         const last = out[out.length - 1];
-        if (last && last.on === on) last.ms += step;
-        else out.push({ on, ms: step, at: i * step });
+        const next = samples[i + 1];
+        // выборка «держит» отрезок до следующей; последняя — с шагом предыдущей
+        const dt = next ? next.t - s.t : i > 0 ? s.t - samples[i - 1].t : 0;
+        if (last && last.on === on) last.ms += dt;
+        else out.push({ on, ms: dt, at: s.t - t0 });
     });
     return out;
 }
@@ -519,7 +528,8 @@ test.describe('Сценарий в инспекторе: проигрывани�
         expect(firstOn, 'стимул показан').toBeTruthy();
         // «Задержка 1» 0.6 с — экран пустой (раньше здесь стоял стартовый вид)
         expect(firstOn.at, 'перед «Показом» пустая «Задержка 1»').toBeGreaterThanOrEqual(480);
-        expect(firstOn.at).toBeLessThanOrEqual(900);
+        // 0.6 с задержки + задержка клика/старта плеера (в CI она больше) — верхняя граница с запасом
+        expect(firstOn.at).toBeLessThanOrEqual(1300);
         // «Показ» 0.4 с — на экране только он (раньше + «Ожидание ответа»)
         expect(firstOn.ms, '«Показ» из инспектора').toBeGreaterThanOrEqual(280);
         expect(firstOn.ms).toBeLessThanOrEqual(620);
@@ -705,7 +715,8 @@ test.describe('Сценарий в инспекторе: проигрывани�
         expect(firstOn, 'кадр ЖС показан').toBeTruthy();
         // «Задержка 1» 0.5 с — экран пустой, кадр ещё не рисуется
         expect(firstOn.at, 'перед «Показом» пустая «Задержка 1»').toBeGreaterThanOrEqual(400);
-        expect(firstOn.at).toBeLessThanOrEqual(850);
+        // 0.5 с задержки + задержка клика/старта плеера (в CI она больше) — верхняя граница с запасом
+        expect(firstOn.at).toBeLessThanOrEqual(1150);
         // «Показ» — переход 0.4 с
         expect(firstOn.ms, 'переход 0.4 с').toBeGreaterThanOrEqual(280);
         expect(firstOn.ms).toBeLessThanOrEqual(620);
@@ -807,7 +818,7 @@ test.describe('Сценарий в инспекторе: проигрывани�
         ).toBeGreaterThanOrEqual(1000);
         expect(ons[2].ms).toBeLessThanOrEqual(1500);
         expect(Math.abs(ons[2].ms - ons[0].ms), 'время шага не зависит от «Динамики»').toBeLessThanOrEqual(
-            160
+            250
         );
     });
 
@@ -899,7 +910,9 @@ test.describe('Сценарий в инспекторе: проигрывани�
         // 1. «Динамика» снята: пустая «Задержка 1» 0.6 с, затем «Показ» 0.8 с — один и тот же вид
         await startShots();
         await page.click('#btn-player');
-        await page.waitForTimeout(1250);
+        // окно с запасом: «Задержка 1» 0.6 с, «Показ» 0.8 с — выборка должна набрать
+        // достаточно кадров даже при дрейфе setInterval под нагрузкой
+        await page.waitForTimeout(1500);
         const off = await readShots();
         expect(off.length, 'стимул показан').toBeGreaterThan(5);
         expect(new Set(off.map((p) => p.html)).size, 'без «Динамики» картинка не меняется за весь шаг').toBe(
@@ -1104,7 +1117,9 @@ test.describe('Сценарий в инспекторе: проигрывани�
             }, 40);
         });
         await page.click('#btn-player');
-        await page.waitForTimeout(900);
+        // окно с запасом: «Задержка 1» 0.6 с + «Показ» 0.8 с — выборка не должна
+        // упираться в границу кадра при дрейфе setInterval под нагрузкой
+        await page.waitForTimeout(1400);
         const dyn = await page.evaluate(() => {
             clearInterval(window.__decorTimer);
             return window.__decor;
