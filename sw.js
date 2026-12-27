@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // sw.js — Service Worker для Vissort
 //   • Precache локальных файлов
 //   • Network-first для HTML
@@ -56,6 +56,9 @@ const PRECACHE_URLS = [
     '/player-invalid-detection.js',
     '/header-drag.js',
     '/vissort-ai-generator.js',
+    // вендорные библиотеки (раньше грузились с cdn.jsdelivr.net — он отдаёт 403/челлендж)
+    '/supabase.min.js',
+    '/jszip.min.js',
     '/favicon.svg',
     '/site.webmanifest',
     '/player.webmanifest',
