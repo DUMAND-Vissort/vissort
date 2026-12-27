@@ -160,6 +160,63 @@ test('статика: неверный ответ → wrong', () => {
     assert.equal(h.saved[0].reactionTimeMs, 120);
 });
 
+// Счётчики окна «Счётчик серий» (#my-series-info в плеере редактора): номер
+// серии и ✓/✗/— по шагам. Ошибки считаются своим счётчиком seriesWrong, потому
+// что seriesStep в finishSeries обнуляется под следующую серию. Итог сыгранной
+// серии держится всю «Задержку 2», а номер серии и сброс счётчиков — в начале
+// первого шага следующей серии (как stepNumber у шага).
+test('счётчики серии: ✓/✗/— по шагам, итог в «Задержке 2» и сброс на новой серии', () => {
+    const h = makeHost();
+    const e = PE.create({
+        host: h.host,
+        program: staticProgram({
+            seriesSize: 3,
+            seriesTotal: 2,
+            seriesThreshold: 2,
+            duration: 1,
+            response: 0,
+            delay2Ms: 300
+        })
+    });
+    e.start();
+    let s = e.getState();
+    assert.equal(s.seriesNumber, 1);
+    assert.equal(s.seriesTotal, 2);
+    assert.equal(s.seriesThreshold, 2);
+    assert.deepEqual(
+        [s.seriesCorrect, s.seriesWrong, s.seriesTimeout, s.seriesNoAnswer],
+        [0, 0, 0, 0]
+    );
+
+    // шаг 1 — верный ответ
+    sb.advance(100);
+    assert.equal(e.answer(e.getState().direction), true);
+    s = e.getState();
+    assert.deepEqual([s.seriesCorrect, s.seriesWrong, s.seriesTimeout], [1, 0, 0]);
+
+    // шаг 2 — ошибка: ✗ своим счётчиком, а не «шаг минус верные»
+    sb.advance(400); // «Задержка 2» 300 мс, затем шаг 2 на экране
+    const wrongDir = Object.values(DIR).find((d) => d !== e.getState().direction);
+    assert.equal(e.answer(wrongDir), true);
+    s = e.getState();
+    assert.deepEqual([s.seriesCorrect, s.seriesWrong, s.seriesTimeout], [1, 1, 0]);
+
+    // шаг 3 — без ответа: «—» по таймауту «Показа» 1 с
+    sb.advance(1400);
+    s = e.getState();
+    assert.deepEqual([s.seriesCorrect, s.seriesWrong, s.seriesTimeout, s.seriesNoAnswer], [1, 1, 1, 0]);
+    // серия сыграна, идёт «Задержка 2» — окно ещё показывает её итог
+    assert.equal(s.seriesIndex, 1);
+    assert.equal(s.seriesNumber, 1);
+
+    // новая серия: номер меняется и счётчики сбрасываются в начале её шага
+    sb.advance(320);
+    s = e.getState();
+    assert.equal(s.seriesNumber, 2);
+    assert.equal(s.seriesStep, 0);
+    assert.deepEqual([s.seriesCorrect, s.seriesWrong, s.seriesTimeout], [0, 0, 0]);
+});
+
 test('узел без ответа: направление фиксировано, ответы игнорируются', () => {
     const h = makeHost();
     const e = PE.create({

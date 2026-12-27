@@ -193,7 +193,9 @@
             seriesStep: 0,
             seriesIndex: 0,
             seriesCorrect: 0,
+            seriesWrong: 0,
             seriesNoAnswer: 0,
+            seriesTimeout: 0,
             direction: null,
             lastDirection: null
         };
@@ -204,6 +206,8 @@
         var rafId = null;
         var step = null; // состояние шага { shownAt, answeredAt, answer, frame, live, visible, timeline }
         var stepNumber = 0; // номер шага серии (1…N) для окна плеера, см. getState().stepNumber
+        // Номер серии узла (1…M) для окна счётчика серий, см. getState().seriesNumber
+        var seriesNumber = 0;
         var paused = null; // { phase, at, timing } — фаза до паузы и слот на момент паузы
         var waitFn = null; // продолжение, отложенное до таймера/возврата с паузы
         var waitMs = 0;
@@ -403,8 +407,11 @@
             st.seriesStep = 0;
             st.seriesIndex = 0;
             st.seriesCorrect = 0;
+            st.seriesWrong = 0;
             st.seriesNoAnswer = 0;
+            st.seriesTimeout = 0;
             stepNumber = 1;
+            seriesNumber = 1;
             emit('node-started', {
                 nodeId: node.id,
                 type: node.type,
@@ -443,6 +450,17 @@
             // (шаг начинается с неё), а не на закрытии предыдущего шага: иначе
             // всю «Задержку 2» окно показывало бы уже следующий шаг.
             stepNumber = st.seriesStep + 1;
+            // Номер серии для окна счётчика меняется тоже в начале её первого шага
+            // («Задержка 1»), и счётчики серии (правильные / без ответа / таймауты)
+            // сбрасываются здесь же: всю «Задержку 2» после последнего шага серии
+            // окно ещё показывает итог сыгранной (в finishSeries их не трогаем).
+            if (st.seriesStep === 0 && st.seriesIndex + 1 !== seriesNumber) {
+                seriesNumber = st.seriesIndex + 1;
+                st.seriesCorrect = 0;
+                st.seriesWrong = 0;
+                st.seriesNoAnswer = 0;
+                st.seriesTimeout = 0;
+            }
             // live — ответы принимаются (со «Показа» до конца шага), visible — стимул
             // на экране (только «Показ»). До показа шаг уже есть (идёт «Задержка 1»),
             // поэтому окно таймингов видит слот, но экран ещё пустой.
@@ -636,6 +654,14 @@
             }
 
             if (outcome === 'correct') st.seriesCorrect++;
+            // Ошибка (ответ не в ту сторону) — «✗» в раскладке серии окна счётчика.
+            // Считаем отдельным счётчиком: seriesStep в finishSeries обнуляется под
+            // следующую серию, поэтому по нему ошибки уже не вывести.
+            if (outcome === 'wrong') st.seriesWrong++;
+            // Шаг закрыт по таймауту (ответа не было) — для окна счётчика серий это
+            // «—», а не ошибка. При retryOnTimeout таймаут считается в seriesNoAnswer
+            // и сюда не доходит (шаг играется заново).
+            if (outcome === 'timeout') st.seriesTimeout++;
             st.seriesStep++;
             if (st.seriesStep >= node.seriesSize) finishSeries(outcome);
             else goWait(playStep, node.delay2Ms, 'delay2');
@@ -658,12 +684,14 @@
             });
             if (st.phase === PHASE.DONE) return;
 
-            // Следующая серия того же узла (граф пациента: node.seriesCount).
+            // Следующая серия того же узла (node.seriesTotal: в графе пациента —
+            // seriesCount, у редактора — «Серий всего» из инспектора).
             if (st.seriesIndex + 1 < node.seriesTotal) {
                 st.seriesIndex++;
                 st.seriesStep = 0;
-                st.seriesCorrect = 0;
-                st.seriesNoAnswer = 0;
+                // Счётчики серии (seriesCorrect / seriesWrong / seriesNoAnswer /
+                // seriesTimeout) не сбрасываем: до первого шага следующей серии
+                // окно счётчика показывает итог сыгранной — сброс в playStep.
                 goWait(playStep, node.delay2Ms, 'delay2');
                 return;
             }
@@ -875,8 +903,23 @@
                 seriesSize: node ? node.seriesSize : null,
                 seriesIndex: st.seriesIndex,
                 seriesTotal: node ? node.seriesTotal : null,
+                // Номер идущей серии (1…M) — как stepNumber у шага: меняется в
+                // начале первого шага серии, поэтому всю «Задержку 2» после её
+                // последнего шага окно счётчика ещё показывает сыгранную серию.
+                seriesNumber: seriesNumber,
                 seriesCorrect: st.seriesCorrect,
+                // Ошибки (ответ не в ту сторону) — отдельным счётчиком, потому что
+                // seriesStep обнуляется в finishSeries под следующую серию.
+                seriesWrong: st.seriesWrong,
                 seriesNoAnswer: st.seriesNoAnswer,
+                // Шаги, закрытые по таймауту (ответа не было) — для окна счётчика.
+                seriesTimeout: st.seriesTimeout,
+                // Порог зачёта серии («Критерий правильности» инспектора).
+                seriesThreshold: node
+                    ? node.seriesThreshold != null
+                        ? node.seriesThreshold
+                        : defaultThreshold(node.seriesSize)
+                    : null,
                 direction: st.direction,
                 lastDirection: st.lastDirection,
                 special: node ? !!node.special : false,

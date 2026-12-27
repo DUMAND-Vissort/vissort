@@ -454,6 +454,10 @@
             Object.assign(
                 {},
                 n,
+                // «Серий всего» инспектора: движок играет все серии узла подряд —
+                // как плеер пациента (seriesCount → seriesTotal). Иначе ▶ играл бы
+                // одну серию, а поле «Серий всего» ни на что не влияло.
+                { seriesTotal: Math.max(1, parseInt(n.seriesCount, 10) || 1) },
                 frameTimingMs(n) || {
                     durationMs: showWindowMs(n),
                     responseMs: 0,
@@ -587,8 +591,87 @@
             infoBox.innerHTML = html;
         }
 
-        const infoTimer = setInterval(renderInfo, 50);
+        // ==================== ОКНО СЧЁТЧИКА СЕРИЙ ====================
+        // «Серия N/M» узла и раскладка серии: ✓ верные ответы, ✗ ошибки, — без
+        // ответа (таймаут), · ещё не сыграно; ниже — порог зачёта («Критерий
+        // правильности» инспектора) и счёт «Правильных: k из N ✓». Источник —
+        // движок (getState()), поэтому окно идёт вровень с игрой: номер серии и
+        // сброс её счётчиков — в начале первого шага серии, а всю «Задержку 2»
+        // после её последнего шага окно ещё показывает итог сыгранной серии.
+        const oldSeries = document.getElementById('my-series-info');
+        if (oldSeries) oldSeries.remove();
+
+        const seriesBox = document.createElement('div');
+        seriesBox.id = 'my-series-info';
+        seriesBox.style.cssText = `
+            position: fixed; top: 145px; left: 20px; z-index: 10005;
+            min-width: 250px; padding: 8px 12px; border-radius: 8px;
+            background: rgba(0, 0, 0, 0.75); border: 1px solid #3f3f46;
+            color: #e5e7eb; font: 12px/1.6 Consolas, 'Courier New', monospace;
+            pointer-events: none; white-space: nowrap;
+        `;
+        document.body.appendChild(seriesBox);
+
+        // Значки раскладки серии: что уже сыграно и как.
+        const SERIES_MARK = {
+            correct: '\u2713',
+            wrong: '\u2717',
+            noAnswer: '\u2014',
+            pending: '\u00B7'
+        };
+        const SERIES_COLOR = {
+            correct: '#4ade80',
+            wrong: '#f87171',
+            noAnswer: '#94a3b8',
+            pending: '#475569'
+        };
+
+        function renderSeries() {
+            const st = engine.getState();
+            if (!st.nodeId || !st.seriesSize) {
+                seriesBox.innerHTML = '';
+                return;
+            }
+            const size = st.seriesSize;
+            const total = st.seriesTotal || 1;
+            const no = st.seriesNumber || st.seriesIndex + 1;
+            const threshold = st.seriesThreshold != null ? st.seriesThreshold : null;
+            const correct = st.seriesCorrect || 0;
+            const timeouts = st.seriesTimeout || 0;
+            const noAnswer = timeouts + (st.seriesNoAnswer || 0);
+            // Ошибки — из своего счётчика движка: seriesStep в finishSeries
+            // обнуляется под следующую серию, и по нему итог серии не вывести.
+            const wrong = st.seriesWrong || 0;
+            // Раскладка: сначала верные, потом ошибки, потом «без ответа», остальное —
+            // ещё не сыгранные шаги серии (значков ровно seriesSize).
+            const marks = [];
+            const push = (kind, n) => {
+                for (let i = 0; i < n && marks.length < size; i++)
+                    marks.push(`<span style="color:${SERIES_COLOR[kind]};">${SERIES_MARK[kind]}</span>`);
+            };
+            push('correct', correct);
+            push('wrong', wrong);
+            push('noAnswer', noAnswer);
+            push('pending', size);
+            const ok = threshold != null && correct >= threshold;
+            const head =
+                `Серия ${no}/${total}` +
+                (threshold != null ? ` · критерий ${threshold}` : '') +
+                (st.phase === 'paused' ? ' · ПАУЗА' : '');
+            const verdict = threshold != null ? ` из ${threshold}${ok ? ' \u2713' : ''}` : '';
+            let html = `<div style="color:#9ca3af;margin-bottom:4px;">${head}</div>`;
+            html += `<div style="letter-spacing:2px;margin-bottom:2px;">${marks.join(' ')}</div>`;
+            html += `<div style="color:${ok ? '#4ade80' : '#e5e7eb'};">Правильных: ${correct}${verdict}</div>`;
+            html += `<div style="color:#94a3b8;">Ошибок: ${wrong} · без ответа: ${noAnswer}</div>`;
+            seriesBox.innerHTML = html;
+        }
+
+        const infoTimer = setInterval(() => {
+            renderInfo();
+            renderSeries();
+        }, 50);
         renderInfo();
+        renderSeries();
 
         // Один слушатель на запуск (в v10 он добавлялся на каждый шаг и снимался
         // только по таймауту — после ответа оставался висеть).
@@ -611,6 +694,7 @@
             hidePauseModal();
             clearInterval(infoTimer);
             infoBox.remove();
+            seriesBox.remove();
             if (stimDisplay) stimDisplay.style.display = 'none';
             if (canvas) canvas.style.display = 'block';
             if (myArrows) myArrows.style.display = 'none';

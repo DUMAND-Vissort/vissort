@@ -139,8 +139,22 @@ async function buildScenario(page, { staticDurationMs = 400 } = {}) {
             const [a, b] = st.nodes;
             // `duration` узлов редактора — в миллисекундах (инспектор «Показ 1 с» → 1000);
             // AppPlayer переводит их в durationMs движка (`showWindowMs`).
-            Object.assign(a, { duration: staticDurationMs, seriesSize: 1, isStart: true, isActive: true });
-            Object.assign(b, { duration: 400, seriesSize: 1, isStart: false, isActive: true });
+            // seriesCount: 1 — ▶ играет все серии «Серий всего» подряд (как плеер
+            // пациента), а здесь проверяется переход на следующий узел.
+            Object.assign(a, {
+                duration: staticDurationMs,
+                seriesSize: 1,
+                seriesCount: 1,
+                isStart: true,
+                isActive: true
+            });
+            Object.assign(b, {
+                duration: 400,
+                seriesSize: 1,
+                seriesCount: 1,
+                isStart: false,
+                isActive: true
+            });
             st.connections.push({ id: 'test-conn-1-2', fromId: a.id, toId: b.id, isLoop: false });
             return {
                 ids: [a.id, b.id],
@@ -224,7 +238,7 @@ async function singleNodeScenario(page, { dynOn, fields }) {
     await page.waitForTimeout(300);
     await page.evaluate(() => {
         const st = window.AppState;
-        Object.assign(st.nodes[0], { seriesSize: 3, isStart: true, isActive: true });
+        Object.assign(st.nodes[0], { seriesSize: 3, seriesCount: 1, isStart: true, isActive: true });
     });
 }
 
@@ -351,7 +365,13 @@ test.describe('Сценарий в инспекторе: проигрывани�
         await page.waitForTimeout(300);
         await page.evaluate(() => {
             const st = window.AppState;
-            Object.assign(st.nodes[0], { duration: 400, seriesSize: 1, isStart: true, isActive: true });
+            Object.assign(st.nodes[0], {
+                duration: 400,
+                seriesSize: 1,
+                seriesCount: 1,
+                isStart: true,
+                isActive: true
+            });
         });
 
         await page.click('#btn-player');
@@ -587,6 +607,78 @@ test.describe('Сценарий в инспекторе: проигрывани�
         expect(await page.evaluate(() => !!document.getElementById('my-player-info'))).toBe(false);
     });
 
+    // Окно счётчика серий (#my-series-info): «Серия N/M» узла, раскладка серии
+    // (✓ верно, ✗ ошибка, — без ответа, · ещё не сыграно), порог зачёта
+    // («Критерий правильности») и счёт «Правильных: k из N». ▶ играет все серии
+    // «Серий всего» подряд — как плеер пациента; номер серии и сброс её счётчиков
+    // меняются в начале первого шага серии, поэтому всю «Задержку 2» после её
+    // последнего шага окно ещё показывает итог сыгранной серии.
+    test('окно счётчика серий: «Серия N/M», ✓/✗ по шагам, порог и сброс на новой серии', async ({ page }) => {
+        await openAdmin(page);
+        // «Динамика» снята: тайминги шага — 0.2 / 0.8 / 0 / 0.2 с (их даёт кадр ЖС)
+        await singleNodeScenario(page, {
+            dynOn: false,
+            fields: { 'dyn-delay1': 0.2, 'dyn-duration': 0.8, 'dyn-response': 0, 'dyn-delay2': 0.2 }
+        });
+        // 2 серии по 2 шага, порог 1, направление всегда «вверх»:
+        // ответ «вверх» — ✓, «вниз» — ✗.
+        await page.evaluate(() => {
+            Object.assign(window.AppState.nodes[0], {
+                seriesSize: 2,
+                seriesCount: 2,
+                seriesThreshold: 1,
+                directionMode: 'fixed',
+                stimDirectionFixed: 'вверх'
+            });
+        });
+
+        const seriesText = () =>
+            page.evaluate(() => document.getElementById('my-series-info')?.textContent || '');
+        const waitSeries = (src) =>
+            page.waitForFunction(
+                (re) => new RegExp(re).test(document.getElementById('my-series-info')?.textContent || ''),
+                src,
+                { timeout: 8000 }
+            );
+        // «Показ» активен — ответ принимается (видно по окну таймингов плеера)
+        const waitShow = () =>
+            page.waitForFunction(
+                () => /▶ Показ/.test(document.getElementById('my-player-info')?.textContent || ''),
+                null,
+                { timeout: 8000 }
+            );
+
+        await page.click('#btn-player');
+
+        // серия 1, шаг 1 — верный ответ
+        await waitShow();
+        await page.keyboard.press('ArrowUp');
+        await waitSeries('Правильных: 1');
+        let box = await seriesText();
+        expect(box, 'номер серии').toContain('Серия 1/2');
+        expect(box, 'порог зачёта из инспектора').toContain('критерий 1');
+        expect(box, 'раскладка: ✓ и ещё не сыгранный шаг').toContain('✓ ·');
+
+        // серия 1, шаг 2 — ошибка: серия сыграна (✓ + ✗), зачёт по порогу 1
+        await waitShow();
+        await page.keyboard.press('ArrowDown');
+        await waitSeries('Ошибок: 1');
+        box = await seriesText();
+        expect(box, 'итог сыгранной серии').toContain('✓ ✗');
+        expect(box, 'зачёт серии по порогу').toContain('Правильных: 1 из 1 ✓');
+        expect(box).toContain('Ошибок: 1 · без ответа: 0');
+
+        // серия 2: номер и счётчики серии — с начала её первого шага
+        await waitSeries('Серия 2/2');
+        box = await seriesText();
+        expect(box, 'счётчики серии сброшены').toContain('Правильных: 0 из 1');
+        expect(box, 'раскладка новой серии пустая').toContain('· ·');
+
+        // выход в редактор убирает окно
+        await page.click('#btn-exit-player');
+        expect(await page.evaluate(() => !!document.getElementById('my-series-info'))).toBe(false);
+    });
+
     // «Задержка 1» кадра ЖС — пустой экран перед КАЖДЫМ шагом (раньше держала
     // стартовый вид), один раз на шаг: после «Показа» идёт только «Задержка 2»,
     // а перед следующим показом — своя «Задержка 1» (без двойной паузы).
@@ -682,8 +774,18 @@ test.describe('Сценарий в инспекторе: проигрывани�
             const st = window.AppState;
             const [a, b] = st.nodes;
             const anim = { singleStimDynamicEnabled: true, singleStimDuration: 1200 };
-            Object.assign(a, anim, { seriesSize: 2, isStart: true, isActive: true });
-            Object.assign(b, anim, { seriesSize: 2, isStart: false, isActive: true });
+            Object.assign(a, anim, {
+                seriesSize: 2,
+                seriesCount: 1,
+                isStart: true,
+                isActive: true
+            });
+            Object.assign(b, anim, {
+                seriesSize: 2,
+                seriesCount: 1,
+                isStart: false,
+                isActive: true
+            });
             a.params.stimulusDynamic.active = false; // «Динамика» снята (как галочкой в инспекторе)
             st.connections.push({ id: 'test-conn-a-b', fromId: a.id, toId: b.id, isLoop: false });
         });
@@ -742,6 +844,7 @@ test.describe('Сценарий в инспекторе: проигрывани�
         await page.evaluate(() => {
             Object.assign(window.AppState.nodes[0], {
                 seriesSize: 1,
+                seriesCount: 1,
                 isStart: true,
                 isActive: true,
                 directionMode: 'fixed',
@@ -819,6 +922,7 @@ test.describe('Сценарий в инспекторе: проигрывани�
         await page.evaluate(() => {
             Object.assign(window.AppState.nodes[0], {
                 seriesSize: 1,
+                seriesCount: 1,
                 isStart: true,
                 isActive: true,
                 directionMode: 'fixed',
@@ -897,6 +1001,7 @@ test.describe('Сценарий в инспекторе: проигрывани�
                     window.AppState.nodes[0],
                     {
                         seriesSize: 1,
+                        seriesCount: 1,
                         isStart: true,
                         isActive: true,
                         directionMode: 'fixed',
@@ -1044,6 +1149,7 @@ test.describe('Сценарий в инспекторе: проигрывани�
         await page.evaluate(() => {
             Object.assign(window.AppState.nodes[0], {
                 seriesSize: 3,
+                seriesCount: 1,
                 isStart: true,
                 isActive: true,
                 directionMode: 'fixed',
