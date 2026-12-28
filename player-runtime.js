@@ -605,10 +605,27 @@ function init() {
                 VLog.warn('[calibrate] Onboarding.restart недоступен');
                 return;
             }
+            const camWasActive = !!(window.PlayerState && window.PlayerState.camActive);
+            // Мастеру калибровки нужны камера и главный поток: цикл детекции плеера
+            // (tinyFaceDetector на CPU каждые 200 мс) занимает поток на секунды и не даёт
+            // мастеру ни кадра, ни ответа getUserMedia — глушим его до конца мастера.
+            if (camWasActive) {
+                try {
+                    disableCamera();
+                } catch (e) {}
+            }
             try {
-                await Onboarding.restart();
+                await Onboarding.restart((data) => {
+                    // «Готово» — новая калибровка; «Пропустить» — возвращаем камеру как было.
+                    if ((!data || !data.skipped) || camWasActive) enableCamera();
+                });
             } catch (e) {
                 console.error('[calibrate] restart failed:', e);
+                if (camWasActive) {
+                    try {
+                        enableCamera();
+                    } catch (_) {}
+                }
             }
         });
     }

@@ -276,3 +276,135 @@ test.describe('User — user.html', () => {
         });
     });
 });
+
+// --- Калибровка камеры: мастер Onboarding (кнопка 📐 #btn-calibrate) ---
+// Мок камеры как в tests/camera.spec.js: canvas-поток, лица в кадре нет — честная
+// детекция tinyFaceDetector (CPU) обязана вернуть «Нет лица», а не висеть на «Проверка…».
+// Регрессия: цикл камеры плеера (детекция каждые 200 мс на CPU) занимал главный поток,
+// мастер калибровки не получал ни кадра, ни ответа getUserMedia, страница подвисала.
+
+async function mockCamera(page) {
+    await page.addInitScript(() => {
+        const origGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getUserMedia = async function (constraints) {
+            if (constraints && constraints.video) {
+                const canvas = document.createElement('canvas');
+                canvas.width = 480;
+                canvas.height = 360;
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#222';
+                ctx.fillRect(0, 0, 480, 360);
+                ctx.fillStyle = '#fff';
+                ctx.font = '20px sans-serif';
+                ctx.fillText('MOCK CAMERA', 120, 180);
+                return canvas.captureStream(15);
+            }
+            return origGetUserMedia(constraints);
+        };
+    });
+}
+
+// Подмена детекции: «лицо найдено» с межзрачковым 30 px (ipd > 10 в мастере).
+async function mockFaceFound(page) {
+    await page.evaluate(() => {
+        const p = (x, y) => ({ x, y });
+        window.faceapi.detectSingleFace = () => ({
+            withFaceLandmarks: async () => ({
+                landmarks: {
+                    getLeftEye: () => [p(100, 100), p(101, 100), p(102, 100), p(103, 100)],
+                    getRightEye: () => [p(130, 100), p(131, 100), p(132, 100), p(133, 100)]
+                }
+            })
+        });
+    });
+}
+
+test.describe('User — калибровка камеры (user.html)', () => {
+    test.beforeEach(async ({ page }) => {
+        await mockUserLogin(page);
+        await mockCamera(page);
+        await page.goto('/user.html', { waitUntil: 'domcontentloaded' });
+
+        // Дожидаемся мастера, берём реальный fingerprint устройства и подкладываем
+        // «уже откалиброванное» устройство: при входе мастер не показывается,
+        // а камера плеера работает — именно этот случай ломал кнопку 📐.
+        await page.waitForSelector('#vissort-onboarding', { timeout: 30000 });
+        const fp = await page.evaluate(() => sessionStorage.getItem('vissort_fp'));
+        const uid = '00000000-0000-0000-0000-000000000002';
+        await page.evaluate(
+            ([f, u]) => {
+                localStorage.setItem(
+                    'vissort_device_calib',
+                    JSON.stringify({ [f + '|' + u]: { ppi: 96, focalLengthPx: 700 } })
+                );
+                localStorage.setItem('screenPPI', '96');
+                localStorage.setItem('focalLengthPx', '700');
+            },
+            [fp, uid]
+        );
+
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await waitPlayerReady(page);
+    });
+
+    test('📐 открывает мастер, шаг камеры видит «Нет лица», «Готово» сохраняет калибровку', async ({
+        page
+    }) => {
+        test.setTimeout(180000);
+
+        await page.waitForFunction(() => window.PlayerState && window.PlayerState.camActive === true, {
+            timeout: 30000
+        });
+
+        await page.click('#btn-calibrate');
+        await expect(page.locator('#vissort-onboarding')).toBeVisible({ timeout: 15000 });
+
+        // Цикл камеры плеера заглушен на время мастера — иначе поток занят детекцией.
+        expect(await page.evaluate(() => window.PlayerState.camActive)).toBeFalsy();
+
+        await page.click('#ob-next');
+        await expect(page.locator('#ob-video')).toBeVisible({ timeout: 15000 });
+        await expect(page.locator('#ob-face')).toContainText('Нет лица', { timeout: 60000 });
+        await expect(page.locator('#ob-done')).toBeDisabled();
+
+        await mockFaceFound(page);
+        await expect(page.locator('#ob-face')).toContainText('Лицо найдено', { timeout: 60000 });
+        await expect(page.locator('#ob-done')).toBeEnabled();
+
+        await page.click('#ob-done');
+        await expect(page.locator('#vissort-onboarding')).toHaveCount(0, { timeout: 15000 });
+
+        // Новая калибровка должна попасть и в localStorage, и в живой PlayerState.
+        const saved = await page.evaluate(() => ({
+            focal: parseFloat(localStorage.getItem('focalLengthPx') || '0'),
+            ppi: parseInt(localStorage.getItem('screenPPI') || '0', 10),
+            psFocal: window.PlayerState.focalLengthPx,
+            psPpi: window.PlayerState.screenPPI
+        }));
+        expect(saved.ppi).toBeGreaterThan(0);
+        expect(saved.focal).toBeGreaterThan(0);
+        expect(saved.psPpi).toBe(saved.ppi);
+        expect(saved.psFocal).toBeCloseTo(saved.focal, 5);
+
+        // Камера плеера возвращается после мастера.
+        await page.waitForFunction(() => window.PlayerState.camActive === true, { timeout: 30000 });
+        await expect(page.locator('#btn-player')).toBeEnabled();
+    });
+
+    test('«Пропустить всё» в мастере возвращает камеру плеера', async ({ page }) => {
+        test.setTimeout(120000);
+
+        await page.waitForFunction(() => window.PlayerState && window.PlayerState.camActive === true, {
+            timeout: 30000
+        });
+
+        await page.click('#btn-calibrate');
+        await expect(page.locator('#vissort-onboarding')).toBeVisible({ timeout: 15000 });
+        expect(await page.evaluate(() => window.PlayerState.camActive)).toBeFalsy();
+
+        await page.click('#ob-skip-1');
+        await expect(page.locator('#vissort-onboarding')).toHaveCount(0, { timeout: 15000 });
+        await page.waitForFunction(() => window.PlayerState.camActive === true, { timeout: 30000 });
+        await expect(page.locator('#btn-player')).toBeEnabled();
+    });
+});

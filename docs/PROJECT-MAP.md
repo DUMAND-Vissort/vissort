@@ -296,7 +296,7 @@ Sivtsev OTF (шрифт)
 
 ### 3.3 Онбординг / device / AI
 
-**`vissort-onboarding.js`** — мастер калибровки в 2 шага (PPI + камера). Экспорт: `window.Onboarding.start(opts)` / `restart()`. Работает через `window.VissortDevice`. **`ensureDevice()` не защищён** → TypeError при отсутствии. **Блок #11.**
+**`vissort-onboarding.js`** — мастер калибровки в 2 шага (PPI + камера). Экспорт: `window.Onboarding.start(opts)` / `restart(onDoneCb)` / `skip()`. Работает через `window.VissortDevice`; по завершении пишет `ppi`/`focalLengthPx` в LS и синхронизирует `PlayerState.screenPPI` / `PlayerState.focalLengthPx`. Детекция шага 2 — последовательный `setTimeout`-цикл (не `setInterval`), при незагруженных весах показывает «❌ Модель лица не загрузилась». **Блок #11.**
 
 **`vissort-device.js`** — fingerprint (SHA-1) + калибровка. Экспорт: `window.VissortDevice`. Ключ LS: `vissort_device_calib`, составной `fp|userId`. Облако: `device_calibrations` с `onConflict: 'user_id,fingerprint'`. **Блок #12.**
 
@@ -466,7 +466,8 @@ Sivtsev OTF (шрифт)
 ### §4.12 `window.Onboarding`
 
 - `start({client, userId, onDone})` → Promise
-- `restart()` → Promise
+- `restart(onDoneCb?)` → Promise (колбэк переопределяет `onDone` из `start`; на время мастера плеер глушит свой цикл камеры — `disableCamera()`, см. HANDOFF §12)
+- `skip()` — закрывает мастер, останавливает камеру мастера, вызывает `onDone({skipped: true})`
 ### §4.13 `window.AIGenerator`
 
 - `openModal()`

@@ -36,6 +36,7 @@
     let focalValue = null;
     let videoStream = null;
     let faceCheckInterval = null;
+    let faceLoopStopped = false;
 
     function createModal() {
         const m = document.createElement('div');
@@ -146,43 +147,66 @@
                 video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 } }
             });
             const v = document.getElementById('ob-video');
+            if (!v) {
+                // Пока шёл getUserMedia, мастер успели закрыть/вернуть на шаг 1 —
+                // поток больше не нужен, иначе камера останется висеть включённой.
+                if (videoStream) videoStream.getTracks().forEach((t) => t.stop());
+                videoStream = null;
+                return;
+            }
             v.srcObject = videoStream;
             await v.play();
-            await waitForFaceApi();
-
             const faceEl = document.getElementById('ob-face');
             const doneBtn = document.getElementById('ob-done');
 
-            faceCheckInterval = setInterval(async () => {
-                if (!v.videoWidth) return;
-                try {
-                    const det = await faceapi
-                        .detectSingleFace(
-                            v,
-                            new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 })
-                        )
-                        .withFaceLandmarks();
-                    if (det && det.landmarks) {
-                        const le = det.landmarks.getLeftEye();
-                        const re = det.landmarks.getRightEye();
-                        const lc = { x: (le[0].x + le[3].x) / 2, y: (le[0].y + le[3].y) / 2 };
-                        const rc = { x: (re[0].x + re[3].x) / 2, y: (re[0].y + re[3].y) / 2 };
-                        const ipd = Math.hypot(rc.x - lc.x, rc.y - lc.y);
-                        if (ipd > 10) {
-                            faceEl.textContent = '✅ Лицо найдено';
-                            faceEl.style.color = '#22c55e';
-                            focalValue = (ipd * 1000) / 63;
-                            doneBtn.disabled = false;
-                            doneBtn.style.opacity = '1';
+            const faceApiReady = await waitForFaceApi();
+            if (!faceApiReady) {
+                // Раньше здесь навсегда оставалось «Проверка…»: detectSingleFace падал,
+                // ошибка глушилась пустым catch, и мастер выглядел зависшим.
+                faceEl.textContent = '❌ Модель лица не загрузилась';
+                faceEl.style.color = '#ef4444';
+                return;
+            }
+
+            // Последовательный цикл (а не setInterval): детекция на CPU-бэкенде идёт
+            // сотни миллисекунд, при setInterval запросы накладывались друг на друга
+            // и очередь росла — «Проверка…» висела бесконечно.
+            faceLoopStopped = false;
+            const checkFace = async () => {
+                if (faceLoopStopped || !document.getElementById('ob-video')) return;
+                if (v.videoWidth) {
+                    try {
+                        const det = await faceapi
+                            .detectSingleFace(
+                                v,
+                                new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 })
+                            )
+                            .withFaceLandmarks();
+                        if (faceLoopStopped) return;
+                        if (det && det.landmarks) {
+                            const le = det.landmarks.getLeftEye();
+                            const re = det.landmarks.getRightEye();
+                            const lc = { x: (le[0].x + le[3].x) / 2, y: (le[0].y + le[3].y) / 2 };
+                            const rc = { x: (re[0].x + re[3].x) / 2, y: (re[0].y + re[3].y) / 2 };
+                            const ipd = Math.hypot(rc.x - lc.x, rc.y - lc.y);
+                            if (ipd > 10) {
+                                faceEl.textContent = '✅ Лицо найдено';
+                                faceEl.style.color = '#22c55e';
+                                focalValue = (ipd * 1000) / 63;
+                                doneBtn.disabled = false;
+                                doneBtn.style.opacity = '1';
+                            }
+                        } else {
+                            faceEl.textContent = '❌ Нет лица';
+                            faceEl.style.color = '#ef4444';
+                            doneBtn.disabled = true;
+                            doneBtn.style.opacity = '0.5';
                         }
-                    } else {
-                        faceEl.textContent = '❌ Нет лица';
-                        faceEl.style.color = '#ef4444';
-                        doneBtn.disabled = true;
-                        doneBtn.style.opacity = '0.5';
-                    }
-                } catch (_) {}
-            }, 500);
+                    } catch (_) {}
+                }
+                if (!faceLoopStopped) faceCheckInterval = setTimeout(checkFace, 500);
+            };
+            faceCheckInterval = setTimeout(checkFace, 500);
         } catch (e) {
             _alert('Не удалось включить камеру: ' + e.message);
         }
@@ -194,7 +218,7 @@
             await new Promise((r) => setTimeout(r, 250));
             tries++;
         }
-        if (typeof faceapi === 'undefined') return;
+        if (typeof faceapi === 'undefined' || !faceapi.nets) return false;
         try {
             if (faceapi.tf) {
                 await faceapi.tf.setBackend('cpu');
@@ -203,14 +227,17 @@
             const M = '/models';
             await faceapi.nets.tinyFaceDetector.loadFromUri(M);
             await faceapi.nets.faceLandmark68Net.loadFromUri(M);
+            return true;
         } catch (e) {
             VLog.warn('[onboarding] face-api:', e);
+            return false;
         }
     }
 
     function stopCamera() {
+        faceLoopStopped = true;
         if (faceCheckInterval) {
-            clearInterval(faceCheckInterval);
+            clearTimeout(faceCheckInterval);
             faceCheckInterval = null;
         }
         if (videoStream) {
@@ -228,6 +255,12 @@
 
         if (fp) Device.saveLocal(fp, data);
         Device.apply(data);
+        // Плеер держит PPI и фокусное в PlayerState с момента загрузки страницы —
+        // без синхронизации перекалибровка не действовала до перезагрузки.
+        if (global.PlayerState) {
+            global.PlayerState.screenPPI = data.ppi;
+            global.PlayerState.focalLengthPx = data.focalLengthPx;
+        }
 
         if (client && userId && fp) {
             await Device.saveCloud(client, userId, fp, data);
@@ -277,14 +310,20 @@
         renderStep();
     }
 
-    async function restart() {
+    async function restart(cb) {
         ensureDevice();
+        if (typeof cb === 'function') onDone = cb;
         // Сброс флага сессии «Пропустить»
         sessionStorage.removeItem('vissort_onboarding_skipped');
         // Сброс локальной калибровки для текущего устройства+пользователя
         if (Device && typeof Device.clearCurrent === 'function') {
             Device.clearCurrent();
         }
+        // Гасим собственный цикл детекции и поток, если прошлый мастер ещё работал
+        stopCamera();
+        // Значения прошлого прохождения не должны включать «Готово» в новом
+        ppiValue = null;
+        focalValue = null;
         // Удаляем старую модалку если висит
         const oldModal = document.getElementById('vissort-onboarding');
         if (oldModal) oldModal.remove();
@@ -295,6 +334,16 @@
         renderStep();
     }
 
-    global.Onboarding = { start, restart, skip: function() { const old = document.getElementById('vissort-onboarding'); if (old) old.remove(); if (typeof onDone === 'function') onDone({ skipped: true }); } };
+    global.Onboarding = {
+        start,
+        restart,
+        skip: function () {
+            stopCamera();
+            const old = document.getElementById('vissort-onboarding');
+            if (old) old.remove();
+            modal = null;
+            if (typeof onDone === 'function') onDone({ skipped: true });
+        }
+    };
     VLog.log('[onboarding] модуль установлен');
 })(window);
