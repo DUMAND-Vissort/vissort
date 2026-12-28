@@ -609,20 +609,28 @@ function openReadingBookmark() {
         VissortDialog.alert('Ошибка');
     }
 }
+// «🔻 Не вижу» / «🔺 Вижу хорошо» в панели чтения: шаг остроты зрения ±0.1 и
+// переформатирование текста под новую остроту (размер шрифта по дистанции и PPI).
+// Работает и в ▶ редактора: AppPlayer выставляет window._currentReadingNodeId на
+// время узла «Чтение» (раньше его никто не выставлял и кнопки молчали).
 function changeAcuityByStep(delta) {
     if (!window._currentReadingNodeId) return;
     const node = getNode(window._currentReadingNodeId);
     if (!node || node.nodeType !== 'READING') return;
-    const nV = Math.max(0.1, Math.min(1.0, Math.round((node.readingAcuity + delta) * 10) / 10));
-    if (Math.abs(nV - node.readingAcuity) < 0.001) return;
+    const cur = node.readingAcuity || 1.0;
+    const nV = Math.max(0.1, Math.min(1.0, Math.round((cur + delta) * 10) / 10));
+    if (Math.abs(nV - cur) < 0.001) return;
     node.readingAcuity = nV;
     const d = currentDistanceMeters || node.readingDistance || readingDistance || 1;
     if (readingContentEl)
         readingContentEl.style.fontSize =
             acuityToFontSizePx(node.readingAcuity, d, node.readingPPI || screenPPI) + 'px';
+    // Текст перетёк на другое число страниц — остаёмся на активной странице
+    // (раньше прыгало на первую).
+    const wasPage = readingPage;
     setTimeout(() => {
         readingTotalPages = calcReadingTotalPages();
-        scrollReadingToPage(0);
+        scrollReadingToPage(wasPage);
     }, 60);
 }
 // Кнопка «Закончить» в панели чтения. Раньше она жила в превью-плеере и
@@ -1206,10 +1214,12 @@ function init() {
                 const i = document.getElementById('reading-font-input');
                 if (i) i.value = familyName;
                 saveUserSettings();
+                // Переформатирование (новый шрифт): активная страница сохраняется.
                 setTimeout(() => {
+                    const wasPage = readingPage;
                     setupReadingColumns();
                     readingTotalPages = calcReadingTotalPages();
-                    scrollReadingToPage(0);
+                    scrollReadingToPage(wasPage);
                 }, 60);
             } catch (err) {
                 VissortDialog.alert('Не удалось загрузить шрифт: ' + err.message);
@@ -1262,10 +1272,12 @@ function init() {
             b.classList.toggle('active', isB);
         }
         saveUserSettings();
+        // Переформатирование (жирность): активная страница сохраняется.
         setTimeout(() => {
+            const wasPage = readingPage;
             setupReadingColumns();
             readingTotalPages = calcReadingTotalPages();
-            scrollReadingToPage(0);
+            scrollReadingToPage(wasPage);
         }, 60);
     });
     if (readingViewportEl) {

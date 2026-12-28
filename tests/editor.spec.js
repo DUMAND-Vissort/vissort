@@ -994,6 +994,220 @@ test.describe('Воспроизведение чтения — admin.html', () =
         expect(errors, 'без исключений на странице').toEqual([]);
         await page.click('#btn-stop-player');
     });
+
+    // Запрос владельца 27.12.2026: чтение — в рабочем поле, как «Определение» и
+    // «Сравнение» (квадрат «высота зоны минус панель листания»); «🔻 Не вижу» —
+    // острота −0.1, «🔺 Вижу хорошо» — +0.1, текст переформатируется, а активная
+    // страница сохраняется (раньше кнопки в ▶ молчали, а переформатирование
+    // сбрасывало на первую страницу).
+    test('▶ «Чтение»: рабочее поле; «Не вижу»/«Вижу хорошо» — острота ±0.1 и та же страница', async ({
+        page
+    }) => {
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(String(e)));
+
+        const ids = await page.evaluate(() => {
+            const st = window.AppState;
+            st.nodes.length = 0;
+            st.connections.length = 0;
+            st.currentDistanceMeters = null;
+            st.readingDistance = 1;
+            window._books = window._books || {};
+            // Длинный текст: страниц заведомо больше одной и при 0.5, и при 0.4.
+            const par = 'Съешь же ещё этих мягких французских булок, да выпей чаю. '.repeat(4).trim();
+            window._books['long-book'] = {
+                name: 'long.txt',
+                text: Array.from({ length: 90 }, (_, i) => `Абзац ${i + 1}. ${par}`).join('\n')
+            };
+            window.AppEditor.createNewNode('READING', 100, 100);
+            window.AppEditor.createNewNode('STIMULUS', 420, 100);
+            const [rd, stim] = st.nodes;
+            rd.isStart = true;
+            rd.bookId = 'long-book';
+            rd.bookName = 'long.txt';
+            rd.readingAcuity = 0.5;
+            rd.readingDistance = 1;
+            rd.duration = 60000;
+            stim.duration = 400;
+            stim.seriesSize = 1;
+            stim.seriesCount = 1;
+            stim.delay1 = 30;
+            stim.delay2 = 30;
+            st.connections.push({ fromId: rd.id, toId: stim.id, isLoop: false, outcome: null });
+            window.AppEditor.requestRenderGraph();
+            return { rdId: rd.id, ppi: rd.readingPPI || st.screenPPI || 96 };
+        });
+        await page.waitForTimeout(300);
+        await page.click('#btn-player');
+        await page.waitForFunction(
+            () => {
+                const s = window.AppPlayer?.getReadingState?.();
+                return s && s.visible && s.paragraphs === 90 && s.totalPages > 1;
+            },
+            null,
+            { timeout: 10000 }
+        );
+
+        // 1. Рабочее поле: тот же квадрат, что у «Определения», рамка поверх текста.
+        const geo = await page.evaluate(() => {
+            const b = document.getElementById('field-border');
+            const zone = document.getElementById('stim-display');
+            const vp = document.getElementById('reading-viewport');
+            const tb = document.getElementById('reading-toolbar');
+            const zr = zone.getBoundingClientRect();
+            const vr = vp.getBoundingClientRect();
+            const br = b ? b.getBoundingClientRect() : null;
+            const tr = tb.getBoundingClientRect();
+            return {
+                frame: b ? b.style.display : 'absent',
+                frameZ: b ? parseInt(b.style.zIndex || '0', 10) : 0,
+                vpZ: parseInt(vp.style.zIndex || '10', 10),
+                w: Math.round(vr.width),
+                h: Math.round(vr.height),
+                left: Math.round(vr.left - zr.left),
+                top: Math.round(vr.top - zr.top),
+                zoneW: Math.round(zr.width),
+                zoneH: Math.round(zr.height),
+                reserve: Math.round(zr.bottom - tr.top),
+                frameW: br ? Math.round(br.width) : 0,
+                frameH: br ? Math.round(br.height) : 0
+            };
+        });
+        expect(geo.frame, 'рамка рабочего поля нарисована').not.toBe('none');
+        expect(geo.w, 'текст живёт в квадратном поле').toBe(geo.h);
+        expect(geo.h, 'сторона = высота зоны минус панель листания').toBe(geo.zoneH - geo.reserve);
+        expect([geo.frameW, geo.frameH], 'рамка — тот же квадрат').toEqual([geo.w, geo.h]);
+        expect(geo.top, 'поле прижато к верху зоны').toBe(0);
+        expect(
+            Math.abs(geo.left - Math.round((geo.zoneW - geo.h) / 2)),
+            'поле по центру зоны по горизонтали'
+        ).toBeLessThanOrEqual(1);
+        expect(geo.frameZ, 'рамка видна поверх текста').toBeGreaterThan(geo.vpZ);
+        // 2. Листаем на вторую страницу и меняем остроту кнопками панели.
+        const settled = (idx) =>
+            page.waitForFunction(
+                (i) => {
+                    const vp = document.getElementById('reading-viewport');
+                    return Math.abs(vp.scrollLeft - i * vp.clientWidth) <= 2;
+                },
+                idx,
+                { timeout: 5000 }
+            );
+        const shot = () =>
+            page.evaluate(() => {
+                const s = window.AppPlayer.getReadingState();
+                const vp = document.getElementById('reading-viewport');
+                const node = window.AppState.nodes.find((n) => n.nodeType === 'READING');
+                return {
+                    acuity: s.acuity,
+                    fontSize: s.fontSize,
+                    page: s.page,
+                    totalPages: s.totalPages,
+                    nodeAcuity: node.readingAcuity,
+                    pageWidth: vp.clientWidth,
+                    info: document.getElementById('reading-page-info').textContent
+                };
+            });
+        const fontFor = (acuity) =>
+            page.evaluate(
+                ([a, ppi]) => window.VissortCore.acuityToFontSizePx(a, 1, ppi) + 'px',
+                [acuity, ids.ppi]
+            );
+
+        await page.click('#reading-next');
+        await settled(1);
+        const before = await shot();
+        expect(before.page, 'листание: вторая страница').toBe(1);
+        expect(before.fontSize, 'шрифт исходной остроты 0.5').toBe(await fontFor(0.5));
+
+        await page.click('#reading-not-see');
+        await page.waitForFunction(
+            (prev) => {
+                const s = window.AppPlayer.getReadingState();
+                // Острота меняется сразу, разбивка на страницы — после переформатирования.
+                return s && Math.abs(s.acuity - 0.4) < 0.001 && s.totalPages !== prev;
+            },
+            before.totalPages,
+            { timeout: 5000 }
+        );
+        await settled(1);
+        const notSee = await shot();
+        expect(notSee.nodeAcuity, '«Не вижу»: острота зрения узла −0.1').toBe(0.4);
+        expect(notSee.fontSize, '«Не вижу»: текст переформатирован под 0.4').toBe(await fontFor(0.4));
+        expect(notSee.totalPages, 'текст перетёк: страниц стало больше').toBeGreaterThan(
+            before.totalPages
+        );
+        expect(notSee.page, 'активная страница сохранилась после «Не вижу»').toBe(1);
+        expect(notSee.info, 'счётчик страниц — та же вторая').toContain('Стр. 2');
+        expect(before.acuity, 'острота до нажатий').toBe(0.5);
+
+        await page.click('#reading-see-well');
+        await page.waitForFunction(
+            (prev) => {
+                const s = window.AppPlayer.getReadingState();
+                return s && Math.abs(s.acuity - 0.5) < 0.001 && s.totalPages === prev;
+            },
+            before.totalPages,
+            { timeout: 5000 }
+        );
+        await settled(1);
+        const seeWell = await shot();
+        expect(seeWell.nodeAcuity, '«Вижу хорошо»: острота зрения узла +0.1').toBe(0.5);
+        expect(seeWell.fontSize, '«Вижу хорошо»: текст переформатирован под 0.5').toBe(
+            await fontFor(0.5)
+        );
+        expect(seeWell.totalPages, 'страниц снова как было').toBe(before.totalPages);
+        expect(seeWell.page, 'активная страница сохранилась после «Вижу хорошо»').toBe(1);
+
+        // 3. Галочка «🖼 Показывать границы рабочего поля» у узла чтения: снята —
+        // поле выключено, текст снова на всю зону (как в «Определении»).
+        await page.click('#btn-stop-player');
+        await page.waitForTimeout(200);
+        await page.evaluate((rid) => window.AppEditor.selectNode(rid), ids.rdId);
+        await expect(
+            page.locator('#inp-field-border'),
+            'чек-блок границ в инспекторе чтения'
+        ).toBeChecked();
+        await page.uncheck('#inp-field-border');
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+        expect(
+            await page.evaluate(
+                (rid) => window.AppState.nodes.find((n) => n.id === rid).showFieldBorder,
+                ids.rdId
+            ),
+            'чек-блок сохраняется в узле чтения'
+        ).toBe(false);
+
+        await page.click('#btn-player');
+        await page.waitForFunction(
+            () => {
+                const s = window.AppPlayer?.getReadingState?.();
+                return s && s.visible && s.paragraphs === 90;
+            },
+            null,
+            { timeout: 10000 }
+        );
+        await page.waitForTimeout(200);
+        const off = await page.evaluate(() => {
+            const b = document.getElementById('field-border');
+            const zone = document.getElementById('stim-display');
+            const vp = document.getElementById('reading-viewport');
+            const zr = zone.getBoundingClientRect();
+            const vr = vp.getBoundingClientRect();
+            return {
+                frame: b ? b.style.display : 'absent',
+                w: Math.round(vr.width),
+                h: Math.round(vr.height),
+                zoneW: Math.round(zr.width),
+                zoneH: Math.round(zr.height)
+            };
+        });
+        expect(off.frame, 'при выключенном чек-блоке поле не рисуется').toBe('none');
+        expect([off.w, off.h], 'текст снова на всю зону').toEqual([off.zoneW, off.zoneH]);
+        expect(errors, 'без исключений на странице').toEqual([]);
+        await page.click('#btn-stop-player');
+    });
 });
 
 // Границы рабочего поля (запрос владельца 27.12.2026): в режимах «Определение» (узел

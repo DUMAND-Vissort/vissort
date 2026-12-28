@@ -649,24 +649,28 @@ function init() {
             });
         }
     });
+    // «🔻 Не вижу» / «🔺 Вижу хорошо»: шаг остроты ±0.1 и переформатирование текста.
+    // Активная страница при переформатировании сохраняется (было — прыжок на первую).
     $('reading-not-see').addEventListener('click', () => {
         PlayerState.currentAcuity = Math.max(0.1, Math.round((PlayerState.currentAcuity - 0.1) * 10) / 10);
         const d = PlayerState.userScenario?.params?.readingDistance || 1;
+        const wasPage = PlayerState.readingPage || 0;
         $('reading-content').style.fontSize =
             acuityToFontSizePx(PlayerState.currentAcuity, d, PlayerState.screenPPI) + 'px';
         setTimeout(() => {
             PlayerState.readingTotalPages = calcReadingTotalPages();
-            scrollReadingToPage(0);
+            scrollReadingToPage(wasPage);
         }, 60);
     });
     $('reading-see-well').addEventListener('click', () => {
         PlayerState.currentAcuity = Math.min(1.0, Math.round((PlayerState.currentAcuity + 0.1) * 10) / 10);
         const d = PlayerState.userScenario?.params?.readingDistance || 1;
+        const wasPage = PlayerState.readingPage || 0;
         $('reading-content').style.fontSize =
             acuityToFontSizePx(PlayerState.currentAcuity, d, PlayerState.screenPPI) + 'px';
         setTimeout(() => {
             PlayerState.readingTotalPages = calcReadingTotalPages();
-            scrollReadingToPage(0);
+            scrollReadingToPage(wasPage);
         }, 60);
     });
 

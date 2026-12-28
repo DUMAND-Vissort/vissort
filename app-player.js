@@ -922,6 +922,7 @@
         }
 
         function readHideDom() {
+            const VC = global.VissortCore || {};
             const vp = document.getElementById('reading-viewport');
             const cnt = document.getElementById('reading-content');
             const tb = document.getElementById('reading-toolbar');
@@ -929,14 +930,53 @@
             if (vp) {
                 vp.style.display = 'none';
                 vp.scrollLeft = 0;
+                // Рабочее поле чтения снимаем: рамку и геометрию #reading-viewport
+                // вернёт следующий шаг ▶ (syncFieldBorder) или конец прогона.
+                if (VC.hideFieldBorder) VC.hideFieldBorder(stimDisplay, vp);
             }
             if (cnt) {
                 cnt.innerHTML = '';
                 cnt.style.opacity = '1';
+                cnt.style.paddingBottom = '';
             }
             if (tb) tb.style.display = 'none';
+            // Кнопки панели чтения общие с редактором (app.js): без id узла они молчат.
+            global._currentReadingNodeId = null;
             const physio = document.getElementById('physio-indicator');
             if (physio) physio.style.display = 'none';
+        }
+
+        // Рабочее поле чтения — тот же квадрат, что у «Определения»/«Сравнения»
+        // (VissortCore.updateFieldBorder: высота зоны минус блок ответов), но рабочий
+        // элемент здесь сам #reading-viewport: текст книги живёт в поле, а не во всей
+        // зоне. Блок ответов чтения — панель листания #reading-toolbar.
+        // Галочка узла «🖼 Показывать границы рабочего поля» (node.showFieldBorder)
+        // работает как в других режимах: снята — текст снова на всю зону.
+        function readFieldLayout(node) {
+            const VC = global.VissortCore || {};
+            const vp = document.getElementById('reading-viewport');
+            const cnt = document.getElementById('reading-content');
+            const tb = document.getElementById('reading-toolbar');
+            if (!vp || !VC.updateFieldBorder || !stimDisplay) return;
+            const on = !!node && node.showFieldBorder !== false;
+            VC.updateFieldBorder(stimDisplay, tb || myArrows, on, vp);
+            // У поля чтения своя прокрутка по страницам: ядро ставит overflow:hidden.
+            vp.style.overflowX = 'auto';
+            vp.style.overflowY = 'hidden';
+            // Рамка поля (у ядра z-index 4) должна быть видна поверх текста (z-index 10).
+            const fb = stimDisplay.querySelector('#field-border');
+            if (fb) fb.style.zIndex = '12';
+            // Панель листания стоит ниже поля: нижний отступ «под панель» нужен только
+            // когда поле выключено и текст занимает всю зону.
+            if (cnt && cnt.style) cnt.style.paddingBottom = on ? '20px' : '';
+        }
+
+        // Переразбивка страниц с сохранением активной страницы: текст перетёк (размер
+        // шрифта, ширина поля, окно) — читатель остаётся на своей странице.
+        function readReflow() {
+            const page = global.readingPage || 0;
+            if (global.setupReadingColumns) global.setupReadingColumns();
+            if (global.scrollReadingToPage) global.scrollReadingToPage(page);
         }
 
         // Текст прочитан — идём дальше по графу. Ответ «Закончить» (кнопка панели
@@ -975,11 +1015,14 @@
             READ.node = node;
             READ.guard = false;
             // Стимул и ответы в чтении не нужны — как в плеере пациента: #stim скрыт,
-            // границы рабочего поля убраны (чтение занимает весь оверлей).
+            // стрелки и «Да / Нет» тоже; текст занимает рабочее поле (readFieldLayout).
             hideStimulus();
             if (myArrows) myArrows.style.display = 'none';
             if (cmpAnswers) cmpAnswers.style.display = 'none';
-            if (VC.hideFieldBorder) VC.hideFieldBorder(stimDisplay, stim);
+            // Кнопки панели чтения («🔻 Не вижу» / «🔺 Вижу хорошо», шрифт, жирность) —
+            // общие с редактором (app.js): им нужен id узла чтения, иначе они молча
+            // выходят (window._currentReadingNodeId никто не выставлял).
+            global._currentReadingNodeId = node.id;
             if (!vp || !cnt) {
                 console.warn('[app-player] Нет #reading-viewport/#reading-content — чтение пропущено');
                 readFinish();
@@ -995,7 +1038,9 @@
             cnt.style.color = tc ? `rgb(${tc.r},${tc.g},${tc.b})` : '#000';
             cnt.style.opacity = '1';
             if (global.applyReadingFontForNode) global.applyReadingFontForNode(node);
-            const dist = node.readingDistance || 1;
+            // Дистанция и PPI — как в changeAcuityByStep (app.js), иначе «Не вижу» /
+            // «Вижу хорошо» пересчитывали бы размер по другой дистанции и текст «прыгал».
+            const dist = global.currentDistanceMeters || node.readingDistance || global.readingDistance || 1;
             const ppi = node.readingPPI || (global.AppState && global.AppState.screenPPI) || 96;
             cnt.style.fontSize =
                 (VC.acuityToFontSizePx ? VC.acuityToFontSizePx(node.readingAcuity || 1.0, dist, ppi) : 16) + 'px';
@@ -1007,15 +1052,16 @@
             if (params && global.applyReadingBackground) global.applyReadingBackground(params);
             vp.style.display = 'block';
             vp.scrollLeft = 0;
+            global.readingPage = 0;
             global.readingPaused = false;
             const ppBtn = document.getElementById('reading-play-pause');
             if (ppBtn) ppBtn.textContent = '\u23F8 Пауза';
             if (tb) tb.style.display = 'flex';
+            // Рабочее поле — до разбивки на страницы: колонки считаются от ширины поля.
+            readFieldLayout(node);
             if (global.setupReadingColumns) global.setupReadingColumns();
-            // Разбивка на страницы — после раскладки текста (как в app.js).
-            readTimer(() => {
-                if (global.scrollReadingToPage) global.scrollReadingToPage(0);
-            }, 80);
+            // Разбивка на страницы — после раскладки текста (как в app.js), с первой.
+            readTimer(() => readReflow(), 80);
             // «Время показа» узла — запасной выход, если «Закончить» не нажали;
             // 0 — как у плеера пациента: чтение до 60 с.
             const dur = node.duration > 0 ? node.duration : 60000;
@@ -1513,7 +1559,12 @@
                     fontSize: cnt.style.fontSize,
                     color: cnt.style.color,
                     background: vp.style.background,
-                    paused: !!global.readingPaused
+                    paused: !!global.readingPaused,
+                    // Остроту и страницу меняют «🔻 Не вижу» / «🔺 Вижу хорошо» и
+                    // листание: активная страница при переформатировании сохраняется.
+                    acuity: READ.node.readingAcuity || 1.0,
+                    page: global.readingPage || 0,
+                    totalPages: global.readingTotalPages || 1
                 };
             }
         };

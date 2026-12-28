@@ -152,6 +152,30 @@
 > слушатель у хоста свой). Тест: `tests/editor.spec.js` → «⏹ «Закончить» закрывает чтение по ответу, не дожидаясь
 > «Времени показа»» (`duration` 30 с, узел закрывается быстрее 5 с, текст убран, в логе «Чтение завершено»). Прогон:
 > `npx playwright test` — **100 passed / 2 skipped** (102 теста), `npm run lint` — 0 errors (224 warnings).
+>
+> **Рабочее поле чтения и кнопки остроты (27.12.2026):** требование владельца — «установи для чтения рабочее поле,
+> как для других режимов; «Не вижу» — размер шрифта на остроту −0.1, «Вижу хорошо» — +0.1; при переформатировании
+> текста всегда сохраняется активная страница». (1) Рабочее поле: `app-player.js` → `readFieldLayout(node)` после
+> показа панели листания — `VissortCore.updateFieldBorder(stimDisplay, #reading-toolbar, node.showFieldBorder !== false,
+> #reading-viewport)`, то есть текст живёт в том же квадрате, что стимул «Определения» (сторона = высота зоны минус
+> панель листания), а не во всей зоне; рамке поднят `z-index` 12 (у ядра 4, у текста 10 — иначе не видна),
+> `overflow-x: auto` для листания по страницам, нижний `padding` `#reading-content` 20 px (отступ «под панель» нужен
+> только без поля); `readHideDom` снимает поле (`hideFieldBorder(stimDisplay, vp)`) и возвращает отступ. (2) Кнопки
+> панели: `readStart` выставляет `window._currentReadingNodeId`, поэтому общий обработчик `app.js` →
+> `changeAcuityByStep` меняет `node.readingAcuity` ±0.1 (кламп 0.1…1.0) и размер шрифта (раньше id узла никто не
+> выставлял и кнопки молча выходили); дистанция в `readStart` теперь та же, что в `changeAcuityByStep`
+> (`currentDistanceMeters || node.readingDistance || readingDistance || 1`) — иначе размер «прыгал» после нажатия.
+> (3) Активная страница при переформатировании сохраняется: `changeAcuityByStep`, загрузка шрифта и «Жирный» в
+> `app.js` скроллят на `readingPage` (было — на 0), то же у плеера пациента (`player-runtime.js`, «Не вижу»/«Вижу
+> хорошо» → `wasPage`); хост в `readStart` сбрасывает `readingPage = 0` и разбивает страницы через `readReflow()`
+> (колонки + `scrollReadingToPage(readingPage)`). (4) Инспектор чтения (`app-inspector.js`: `updateReadingInspector`
+> / `applyReadingInspectorChanges`) получил чек-блок «🖼 Показывать границы рабочего поля» (`#inp-field-border` →
+> `node.showFieldBorder`, по умолчанию поле включено). `AppPlayer.getReadingState()` отдаёт ещё
+> `acuity`/`page`/`totalPages`. Тест: `tests/editor.spec.js` → «▶ «Чтение»: рабочее поле; «Не вижу»/«Вижу хорошо» —
+> острота ±0.1 и та же страница» (квадрат = зона минус панель, рамка = поле и поверх текста; «Не вижу» → V 0.4,
+> шрифт под 0.4, страниц стало больше, остались на 2-й; «Вижу хорошо» → V 0.5, шрифт и страницы как были, снова 2-я;
+> снятая галочка — поле выключено, текст на всю зону). Прогон: `npx playwright test` — **101 passed / 2 skipped**
+> (103 теста), `npm run lint` — 0 errors (224 warnings), `npm run test:node` — 47 pass.
 
 ---
 
