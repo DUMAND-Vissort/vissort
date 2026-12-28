@@ -469,6 +469,10 @@ test.describe('Воспроизведение сравнения — admin.html'
             logs.some((l) => l.includes('Серия сравнения завершена') && l.includes('исход: correct')),
             'серия сравнения засчитана'
         ).toBe(true);
+        expect(
+            await page.evaluate(() => document.getElementById('my-response-arrows')?.style.display),
+            'после сравнения стрелки направлений вернулись'
+        ).toBe('flex');
         expect(errors, 'без исключений на странице').toEqual([]);
         await page.click('#btn-stop-player');
     });

@@ -789,8 +789,10 @@
             CMP.findSame = null;
             if (CMP.completedSeries >= (node.seriesCount || 5)) {
                 CMP.responsePhaseActive = false;
-                cmpShowAnswerButtons(false);
+                // Сначала снимаем узел, потом прячем кнопки ответа: иначе стрелки
+                // направлений остались бы скрытыми для следующих узлов графа.
                 CMP.node = null;
+                cmpShowAnswerButtons(false);
                 if (stim) {
                     stim.innerHTML = '';
                     stim.style.position = '';
