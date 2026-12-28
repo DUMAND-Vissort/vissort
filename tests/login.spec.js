@@ -16,19 +16,14 @@ test.describe('Login — admin.html', () => {
         await page.fill('#auth-password', process.env.TEST_PASSWORD || '459188@Rape');
         await page.click('#auth-submit');
 
-        // Ждём любой из признаков: либо URL сменился, либо появилась шапка player.html
-        await page.waitForFunction(
-            () => {
-                if (location.href.includes('user.html')) return true;
-                const games = document.getElementById('btn-games');
-                return games && getComputedStyle(games).display !== 'none';
-            },
-            { timeout: 15000 }
-        );
+        // Не-админа app-auth.js уводит на user.html. Локальный `npx serve` отдаёт чистый URL /user,
+        // прод (GitHub Pages) — /user.html, поэтому ждём именно URL, а не подстроку 'user.html'.
+        const playerUrl = /\/(user|user\.html)(\?|$)/;
+        await page.waitForURL(playerUrl, { timeout: 20000 });
+        expect(page.url()).toMatch(playerUrl);
 
-        const url = page.url();
-        const hasGamesBtn = await page.locator('#btn-games').count();
-        expect(url.includes('user.html') || hasGamesBtn > 0).toBeTruthy();
+        // Плеер пациента реально отрисовался: кнопка «Игры» есть только в player.html и user.html.
+        await expect(page.locator('#btn-games')).toBeVisible({ timeout: 20000 });
     });
 
     test('неверный пароль — показывается ошибка', async ({ page }) => {

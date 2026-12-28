@@ -1060,6 +1060,7 @@ reg.waiting?.postMessage({ type: 'SKIP_WAITING' });
 | CSP frame-ancestors | none | none | отсутствует |
 | CSP img-src | https: | без https: | https: |
 | CSP form-action | self | none | self |
+| CSP connect-src (Метрика) | https + wss://mc.yandex.ru | то же | то же |
 | CSP Referrer-Policy | strict-origin | no-referrer | strict-origin |
 | Модалки | classList | classList | style.display |
 | CSS-класс кнопок ответа | .btn-resp | .btn-resp | .btn-response |

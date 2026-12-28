@@ -23,7 +23,7 @@
 - **Backend:** Supabase (PostgreSQL + Auth + Edge Functions на Deno). RLS — 8 таблиц, 17 политик, 4 роли (admin/developer/doctor/patient).
 - **AI:** DeepSeek через Edge Function `generate-scenario` (rate-limit 20/час на user_id).
 - **Sentry:** через Supabase-прокси (tunnel key).
-- **CI/CD:** GitHub Actions — `npm run lint` + `npm run test:node` + Playwright (89 тестов) + ежедневный `pg_dump` БД.
+- **CI/CD:** GitHub Actions — `npm run lint` + `npm run test:node` + Playwright (89 тестов; `TEST_EMAIL`/`TEST_PASSWORD` пробрасываются из `secrets`, без них логин-тест пропускается) + ежедневный `pg_dump` БД.
 - **Инфраструктура:** Supabase project `hzvypwdpdhsjzaclxmbm.supabase.co`; прод `vissort.com`; репозиторий `github.com/DUMAND-Vissort/vissort` (приватный); локальный стенд `D:\PROEKT\vissort` (`npx --yes http-server -p 5500 -c-1`).
 
 ## 3. Три HTML-файла
