@@ -285,6 +285,13 @@
         PS.lastDirection = stt.direction || PS.lastDirection;
         PS.currentCorrectDirection = stt.direction || PS.currentCorrectDirection;
         PS.lastResponse = { answered: false, isCorrect: false, reactionTimeMs: null };
+        // Блок ответов и рабочее поле — до раскладки стимула: от высоты блока зависит
+        // сторона квадрата, а стимул, сетка и периферия считаются уже внутри поля.
+        document.querySelectorAll('.btn-resp[data-dir]').forEach(function (b) { b.style.display = 'flex'; });
+        document.querySelectorAll('.btn-resp[data-answer]').forEach(function (b) { b.style.display = 'none'; });
+        var rbTop = _el('response-buttons');
+        if (rbTop) rbTop.style.display = 'flex';
+        _callbacks.updateFieldBorder(node);
         if (node.dfEnabled) {
             var frame = _callbacks.buildDefocusFrame(node, visual.html);
             if (frame) {
@@ -344,13 +351,6 @@
                 count: node.blinkCount || 0
             });
         }
-        document.querySelectorAll('.btn-resp[data-dir]').forEach(function (b) { b.style.display = 'flex'; });
-        document.querySelectorAll('.btn-resp[data-answer]').forEach(function (b) { b.style.display = 'none'; });
-        var rb = _el('response-buttons');
-        if (rb) rb.style.display = 'flex';
-        // Границы рабочего поля «Определения» — после показа блока стрелок: от его
-        // высоты зависит сторона квадрата.
-        _callbacks.updateFieldBorder(node);
         // Озвучку «Смотри» даёт движок (host.voice) — второй раз не говорим.
         _callbacks.scheduleVoiceCountdown(showDurationMs(node));
     }

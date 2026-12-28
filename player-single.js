@@ -40,20 +40,24 @@
   }
 
   // ---- updateFieldBorder ----
-  // Границы рабочего поля «Определение» / «Сравнение»: квадрат со стороной «высота
-  // зоны стимула минус блок ответов» (стрелки направления / «Да / Нет»). Рисует
-  // ядро (VissortCore.updateFieldBorder), включает узел (`showFieldBorder`); без
-  // узла (плоский сценарий) — включено. node == null — скрыть границы.
+  // Рабочее поле «Определение» / «Сравнение»: квадрат со стороной «высота зоны
+  // стимула минус блок ответов» (стрелки направления / «Да / Нет»). Ядро
+  // (VissortCore.updateFieldBorder) и рисует рамку, и переносит в квадрат рабочий
+  // элемент #stim — стимул центрируется в поле, а сетка/клетки/периферия считают
+  // размеры уже от поля (player-animation.js читает clientWidth/clientHeight
+  // #stim). Включает узел (`showFieldBorder`); без узла (плоский сценарий) —
+  // включено. node == null — скрыть границы и вернуть зону целиком.
   function updateFieldBorder(node) {
     var C = core();
     var sd = document.getElementById('stim-display');
     if (!sd) return;
+    var work = stim(); // #stim — рабочее поле
     if (!node) {
-      if (C.hideFieldBorder) C.hideFieldBorder(sd);
+      if (C.hideFieldBorder) C.hideFieldBorder(sd, work);
       return;
     }
     if (!C.updateFieldBorder) return;
-    C.updateFieldBorder(sd, rbtns(), node.showFieldBorder !== false);
+    C.updateFieldBorder(sd, rbtns(), node.showFieldBorder !== false, work);
   }
 
   // ---- defaultCellParams ----
@@ -141,6 +145,12 @@
       finishSeries();
       return;
     }
+    // Блок ответов и рабочее поле — до раскладки стимула: от высоты блока зависит
+    // сторона квадрата, а стимул, сетка и периферия считаются уже внутри поля.
+    document.querySelectorAll('.btn-resp[data-dir]').forEach(function (b) { b.style.display = 'flex'; });
+    document.querySelectorAll('.btn-resp[data-answer]').forEach(function (b) { b.style.display = 'none'; });
+    rbtns().style.display = 'flex';
+    updateFieldBorder(p);
     var dir;
     if (p.isActive) {
       var d = ['вверх', 'вниз', 'влево', 'вправо'];
@@ -229,10 +239,6 @@
         count: p.blinkCount || 0
       });
     }
-    document.querySelectorAll('.btn-resp[data-dir]').forEach(function (b) { b.style.display = 'flex'; });
-    document.querySelectorAll('.btn-resp[data-answer]').forEach(function (b) { b.style.display = 'none'; });
-    rbtns().style.display = 'flex';
-    updateFieldBorder(p);
     if (window.Voice) window.Voice.sayKey('look', { cancel: true });
     var sd = PS.currentDuration + (p.response != null ? p.response : 0);
     if (p.singleStimDynamicEnabled) sd = Math.max(sd, p.singleStimDuration || 0);
@@ -309,6 +315,9 @@
     for (var i = 0; i < pc; i++)
       pairs.push({ cells: [chosen[i * 2], chosen[i * 2 + 1]], direction: core().randomDirection(), found: false });
     _findSameState = { pairs: pairs, firstSelectedIdx: null, foundCells: new Set(), cells: chosen, pairsCount: pc };
+    // Блок ответов и рабочее поле — до раскладки клеток: клетки считаются от поля.
+    rbtns().style.display = 'none';
+    updateFieldBorder(PS.gCurrentCompareNode || (PS.userScenario && PS.userScenario.params) || null);
     chosen.forEach(function (cell, idx) {
       var pi = Math.floor(idx / 2);
       var dir = pairs[pi].direction;
@@ -318,8 +327,6 @@
         defaultCellParams();
       createCellElement(cell, params, dir, idx);
     });
-    rbtns().style.display = 'none';
-    updateFieldBorder(PS.gCurrentCompareNode || (PS.userScenario && PS.userScenario.params) || null);
     document.querySelectorAll('.grid-cell').forEach(function (el) {
       el.onclick = function () { handleFindSameClick(parseInt(el.dataset.index)); };
     });
@@ -395,12 +402,13 @@
     var d1 = core().randomDirection(),
         d2 = core().randomDirection();
     PS.currentCompareAnswer = d1 === d2;
-    createCellElement(cA, PS.cellParams[0] || defaultCellParams(), d1, 0);
-    createCellElement(cB, PS.cellParams[1] || defaultCellParams(), d2, 1);
+    // Блок ответов и рабочее поле — до раскладки клеток: клетки считаются от поля.
     document.querySelectorAll('.btn-resp[data-dir]').forEach(function (b) { b.style.display = 'none'; });
     document.querySelectorAll('.btn-resp[data-answer]').forEach(function (b) { b.style.display = 'flex'; });
     rbtns().style.display = 'flex';
     updateFieldBorder(PS.gCurrentCompareNode || (PS.userScenario && PS.userScenario.params) || null);
+    createCellElement(cA, PS.cellParams[0] || defaultCellParams(), d1, 0);
+    createCellElement(cB, PS.cellParams[1] || defaultCellParams(), d2, 1);
   }
 
   // ---- showNextCompareRound ----

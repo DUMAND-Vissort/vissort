@@ -1048,10 +1048,12 @@ test.describe('Сценарий в инспекторе: проигрывани�
         const shot = () =>
             page.evaluate(() => {
                 const sd = document.getElementById('stim-display');
+                // Рабочее поле — #stim: клетки сетки считаются от него, а не от зоны.
+                const work = document.getElementById('stim');
                 const svg = document.querySelector('#stim svg');
                 const p = document.querySelector('#stim svg path');
-                const aw = sd ? sd.clientWidth : 0;
-                const ah = sd ? sd.clientHeight : 0;
+                const aw = work ? work.clientWidth : 0;
+                const ah = work ? work.clientHeight : 0;
                 return {
                     frame: !!document.getElementById('defocus-frame'),
                     bg: (sd?.style.backgroundColor || '').replace(/\s/g, ''),
@@ -1184,8 +1186,10 @@ test.describe('Сценарий в инспекторе: проигрывани�
             window.__cellPos = [];
             window.__cellPosTimer = setInterval(() => {
                 const sd = document.getElementById('stim-display');
+                // Рабочее поле — #stim: клетки сетки считаются от него, а не от зоны.
+                const work = document.getElementById('stim');
                 const svg = document.querySelector('#stim svg');
-                if (!sd || !svg || !svg.style.transform) return;
+                if (!work || !svg || !svg.style.transform) return;
                 const m = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(svg.style.transform);
                 if (!m) return;
                 const rect = svg.getBoundingClientRect();
@@ -1194,8 +1198,14 @@ test.describe('Сценарий в инспекторе: проигрывани�
                     y: parseFloat(m[2]),
                     w: Math.max(parseFloat(svg.getAttribute('width')) || 0, rect.width),
                     h: Math.max(parseFloat(svg.getAttribute('height')) || 0, rect.height),
-                    aw: sd.clientWidth,
-                    ah: sd.clientHeight
+                    aw: work.clientWidth,
+                    ah: work.clientHeight,
+                    // Поле не должно выходить за зону стимула.
+                    insideZone:
+                        sd &&
+                        work.getBoundingClientRect().left >= sd.getBoundingClientRect().left - 1 &&
+                        work.getBoundingClientRect().right <= sd.getBoundingClientRect().right + 1 &&
+                        work.getBoundingClientRect().bottom <= sd.getBoundingClientRect().bottom + 1
                 });
             }, 40);
         });
@@ -1218,6 +1228,10 @@ test.describe('Сценарий в инспекторе: проигрывани�
             return Math.abs(s.x - cx) <= (cw - s.w) / 2 + 1 && Math.abs(s.y - cy) <= (ch - s.h) / 2 + 1;
         });
         expect(offCell, 'стимул не выходит за границы своей клетки').toBe(true);
+        expect(
+            samples.every((s) => s.insideZone),
+            'рабочее поле (и сетка вместе с ним) внутри зоны стимула'
+        ).toBe(true);
         expect(
             new Set(samples.map((s) => `${s.x}|${s.y}`)).size,
             'случайный сдвиг внутри клетки новый на каждом шаге'

@@ -288,8 +288,9 @@
             l = document.createElement('div');
             l.id = 'peri-layer';
             l.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:6;overflow:hidden;';
-            if (getComputedStyle(stimArea).position === 'static') stimArea.style.position = 'relative';
-            stimArea.appendChild(l);
+            // Слой живёт в #stim (рабочее поле): периферия не выходит за границы поля.
+            if (getComputedStyle(stimDisplay).position === 'static') stimDisplay.style.position = 'relative';
+            stimDisplay.appendChild(l);
         }
         return l;
     }
@@ -316,8 +317,9 @@
         clearPeripheralLayer();
         if (!node.periEnabled) return;
         const layer = getPeripheralLayer();
-        const aw = stimArea.clientWidth,
-            ah = stimArea.clientHeight;
+        // Размеры — от рабочего поля (#stim), а не от зоны целиком.
+        const aw = stimDisplay.clientWidth,
+            ah = stimDisplay.clientHeight;
         if (aw <= 0 || ah <= 0) return;
         const count = Math.max(1, Math.min(12, node.periCount || 4));
         const pCalc = node.stimPPI || PlayerState.screenPPI || 96;
@@ -388,8 +390,8 @@
 
     function buildDefocusFrame(node, stimHtml) {
         if (!node.dfEnabled) return null;
-        const aw = stimArea.clientWidth,
-            ah = stimArea.clientHeight;
+        const aw = stimDisplay.clientWidth,
+            ah = stimDisplay.clientHeight;
         if (aw <= 0 || ah <= 0) return null;
         const pCalc = node.stimPPI || PlayerState.screenPPI || 96;
         const rMm = Math.max(5, node.dfCenterRadiusMm || 13);
@@ -416,7 +418,7 @@
     }
 
     function removeSingleGridLines() {
-        stimArea.querySelectorAll('.single-grid-overlay').forEach((el) => el.remove());
+        stimDisplay.querySelectorAll('.single-grid-overlay').forEach((el) => el.remove());
     }
     function drawSingleGridLines(gx, gy) {
         removeSingleGridLines();
@@ -437,12 +439,13 @@
         o.style.backgroundImage = imgs.join(', ');
         o.style.backgroundSize = sizes.join(', ');
         o.style.backgroundRepeat = 'repeat';
-        if (getComputedStyle(stimArea).position === 'static') stimArea.style.position = 'relative';
-        stimArea.appendChild(o);
+        // Линии — внутри рабочего поля (#stim), а не по всей зоне.
+        if (getComputedStyle(stimDisplay).position === 'static') stimDisplay.style.position = 'relative';
+        stimDisplay.appendChild(o);
     }
     function applySingleGridPosition(size, gx, gy, row, col, showLines, offset) {
-        const aw = stimArea.clientWidth,
-            ah = stimArea.clientHeight;
+        const aw = stimDisplay.clientWidth,
+            ah = stimDisplay.clientHeight;
         if (aw <= 0 || ah <= 0) return;
         gx = Math.max(1, parseInt(gx) || 1);
         gy = Math.max(1, parseInt(gy) || 1);
@@ -467,8 +470,8 @@
     // между клеткой и стимулом). Результат передаётся в
     // applySingleGridPosition(..., offset); зовётся один раз на шаг.
     function randomCellOffset(size, gx, gy) {
-        const aw = stimArea.clientWidth,
-            ah = stimArea.clientHeight;
+        const aw = stimDisplay.clientWidth,
+            ah = stimDisplay.clientHeight;
         if (aw <= 0 || ah <= 0) return { dx: 0, dy: 0 };
         gx = Math.max(1, parseInt(gx) || 1);
         gy = Math.max(1, parseInt(gy) || 1);
@@ -516,8 +519,8 @@
         return cell;
     }
     function applyRandomStimulusPosition(size) {
-        const aw = stimArea.clientWidth,
-            ah = stimArea.clientHeight;
+        const aw = stimDisplay.clientWidth,
+            ah = stimDisplay.clientHeight;
         if (aw <= 0 || ah <= 0) return;
         const p = 20;
         const dxM = Math.max(0, (aw - size) / 2 - p),

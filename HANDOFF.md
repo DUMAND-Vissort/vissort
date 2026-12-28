@@ -92,6 +92,27 @@
 > блок «Да / Нет»»; новый ▶ «Определение» — квадрат, прижатый к верху зоны, и скрытие выключенным чек-блоком),
 > `tests/player.spec.js` (границы у пациента в плоском «Определении»). Полный прогон: `npx playwright test` —
 > **97 passed / 2 skipped** (99 тестов, 15 файлов), `npm run lint` — 0 errors (224 warnings), `npm run test:node` — 47.
+>
+> **Фикс 27.12.2026 (всё воспроизведение внутри рабочего поля):** запрос владельца — «проигрывание сценариев и отображение
+> стимулов и сетки должно располагаться в пределах рабочего поля; все размеры и соотношения только в пределах этого поля».
+> Раньше рамка `#field-border` была только разметкой поверх зоны, а стимул, сетка положения, клетки «Сравнения» и периферия
+> считались от всей зоны стимула (`#stim-display`). Теперь **рабочее поле — это сам контейнер стимула**: в
+> `vissort-core.js` появились `fieldRect(container, block)` (квадрат: сторона = высота зоны минус блок ответов, по центру,
+> `top: 0`) и `applyFieldArea(container, block, visible, workEl)` — она переносит `#stim` в этот квадрат
+> (`position: absolute`, `left/top/width/height`, `overflow: hidden`), а `updateFieldBorder(container, block, visible, workEl)`
+> делает и поле, и рамку одним замером (`hideFieldBorder(container, workEl)` возвращает `#stim` ко всей зоне). Заодно
+> `fieldBorderReserve` меряет скрытый блок ответов, временно показав его `visibility: hidden` — сторона поля больше не
+> «прыгает» на всю зону на первом шаге серии. Раскладка читает размеры от `#stim`, а не от зоны:
+> `player-animation.js` и `app-utils.js` (сетка положения, `randomCellOffset`, случайное положение стимула, периферия и
+> её слой `#peri-layer`, линии `.single-grid-overlay`, кадр дефокуса — теперь они внутри поля), `player-single.js`
+> (`createCellElement` — клетки поля) и `app-player.js` (`cmpCell` — клетки поля). Порядок: блок ответов и поле ставятся
+> ДО раскладки стимула/клеток (`showNextStimulus`, `showDirectionComparison`, `showFindSameComparisonInternal`,
+> `player-graph.hostRender`, `renderVisual`, `cmpRound`); размеры стимула по остроте/дистанции/PPI остались физическими
+> (это размер в мире, а не доля поля). Тесты: `tests/editor.spec.js` (▶ «Определение» — `#stim` = рамка, линии сетки = поле,
+> стимул со случайным сдвигом внутри поля; ▶ направлений — `#stim` = рамка, клетки не выходят за поле),
+> `tests/player.spec.js` (у пациента `#stim` = рамка, стимул внутри поля), `tests/inspector-playback.spec.js` (ожидания
+> сдвига сетки считаются от `#stim` + проверка, что поле внутри зоны). Полный прогон: `npx playwright test` —
+> **97 passed / 2 skipped** (99 тестов, 15 файлов), `npm run lint` — 0 errors (224 warnings), `npm run test:node` — 47.
 
 ---
 
@@ -312,6 +333,14 @@
   - ▶ редактора (`app-player.js`): `syncFieldBorder(node)` в `renderVisual` (узлы «Стимул»/«Динамика») и в `cmpRound` после `cmpShowAnswerButtons` (у сравнения блок ответов — «Да / Нет»); скрытие — в `cmpFinishSeries` (серии узла отработаны) и в `cleanupUi`.
   - Пациент (`player-single.js`, `player-graph.js`, `player-runtime.js`, `player-session.js`): `PlayerSingle.updateFieldBorder(node)` — зовётся в `showNextStimulus` (плоский сценарий, параметры без `showFieldBorder` → включено), `showDirectionComparison`, `showFindSameComparisonInternal`; в графе — `_callbacks.updateFieldBorder` (по умолчанию пустая): «Стимул» после показа стрелок (`hostShow`), чтение (`playGraphReading`) и конец серии сравнения (`finishGraphCompareSeries`) — скрытие; `stopPlayer` тоже скрывает.
   - Тесты: `tests/editor.spec.js` — Apply сравнения (чек-блок по умолчанию включён, выключается и сохраняется в `node.showFieldBorder`, инспектор показывает `false`), ▶ «Сравнить направления» (рамка — квадрат, сторона = высота зоны минус блок «Да / Нет», по центру), новый тест «Границы рабочего поля — admin.html» → «▶ «Определение»: квадрат «высота зоны минус блок стрелок», чек-блок скрывает границы»; `tests/player.spec.js` — «кнопка Старт активирует плеер и появляется стимул» дополнен проверкой рамки у пациента. Прогон: `npx playwright test` — **97 passed / 2 skipped** (99 тестов, 15 файлов), `npm run lint` — 0 errors (224 warnings), `npm run test:node` — 47.
+
+- **Всё воспроизведение внутри рабочего поля (27.12.2026)** — запрос владельца: «проигрывание сценариев и отображение стимулов и сетки должно располагаться в пределах рабочего поля. все размеры и соотношения только в пределах этого поля» (к предыдущему пункту: рамка была только разметкой, а стимул/сетка/клетки считались от всей зоны `#stim-display`).
+  - Ядро (`vissort-core.js`): рабочее поле стало контейнером стимула. `fieldRect(container, block)` — геометрия квадрата (`left` по центру зоны, `top: 0`, `side = min(высота зоны − блок ответов, ширина зоны)`); `applyFieldArea(container, block, visible, workEl)` переносит `workEl` (`#stim`) в квадрат (`position: absolute`, `left/top/width/height`, `overflow: hidden`) и при `visible === false` возвращает ему зону целиком; `updateFieldBorder(container, block, visible, workEl)` считает поле один раз и по нему же ставит рамку (рабочий элемент запоминается на рамке — `el._fbWork`, `resize` пересчитывает и то, и другое); `hideFieldBorder(container, workEl)` скрывает рамку и отдаёт `#stim` зону. `fieldBorderReserve` меряет скрытый блок ответов, временно показав его `visibility: hidden; display: flex` (блоки ответов `absolute`/`fixed`, на раскладку не влияют) — сторона поля одна и та же с первого шага, кэш `block._fbReserve` остался запасным вариантом. Экспорт: `fieldRect` / `applyFieldArea` / `updateFieldBorder` / `hideFieldBorder`.
+  - Раскладка от поля (`#stim`), а не от зоны: `player-animation.js` и `app-utils.js` — `applySingleGridPosition`, `randomCellOffset`, `applyRandomStimulusPosition`, `buildPeripheralDots`, `buildDefocusFrame` читают `stimDisplay.clientWidth/clientHeight`, а слой периферии `#peri-layer` и линии сетки `.single-grid-overlay` кладутся в `#stim` (были в `#stim-display`); `player-single.js` → `createCellElement` и `app-player.js` → `cmpCell` берут размеры клеток от `#stim` (клетки и так его дети — теперь он сам размером с поле).
+  - Порядок: блок ответов и поле ставятся ДО раскладки стимула/клеток — `showNextStimulus` (кнопки направления + `updateFieldBorder(p)` сразу после проверки размера серии), `showDirectionComparison`, `showFindSameComparisonInternal`, `player-graph.js` → `hostRender` (снят прежний блок показа стрелок в конце), `app-player.js` → `renderVisual` (`syncFieldBorder` до `innerHTML` и `applyStimPosition`), `cmpRound` (кнопки «Да / Нет» и `syncFieldBorder` до `cmpShowDirection`/`cmpShowFindSame`; `stim.style.position = 'relative'` больше не ставится — поле само `position: absolute`). Фон (`stimArea.style.backgroundColor`) остался у зоны целиком.
+  - Размер стимула по остроте/дистанции/PPI (`acuityToSizePx`) — физический, не доля поля: поле ограничивает раскладку (сетка, случайное положение, клетки, периферия), а не масштаб оптотипа.
+  - Ограничение: на `window.resize` пересчитываются рамка и поле (линии сетки тянутся за полем, `inset: 0`), а сдвиг стимула (`translate` от клетки/случайности) остаётся от прежнего замера до следующего шага — как и до этой правки.
+  - Тесты: `tests/editor.spec.js` — ▶ «Определение» дополнен сеткой 2×2 с линиями и случайным положением (рабочий элемент = рамка, линии сетки = поле от угла, стимул со сдвигом внутри поля), ▶ «Сравнить направления» — `#stim` = рамка и клетки не выходят за поле; `tests/player.spec.js` — у пациента `#stim` = рамка, стимул внутри поля; `tests/inspector-playback.spec.js` — ожидания сдвига сетки считаются от `#stim` (и проверка, что поле внутри зоны). Прогон: `npx playwright test` — **97 passed / 2 skipped** (99 тестов, 15 файлов), `npm run lint` — 0 errors (224 warnings), `npm run test:node` — 47.
 
 ### 13. Не менялось, работает как раньше
 - Граф (`app-editor.js`): узлы, связи, ветвление по `outcome`, автоимена, уникальность имён.

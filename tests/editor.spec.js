@@ -488,11 +488,13 @@ test.describe('Воспроизведение сравнения — admin.html'
         const fieldBox = await page.evaluate(() => {
             const b = document.getElementById('field-border');
             const zone = document.getElementById('stim-display');
+            const work = document.getElementById('stim');
             const answers = document.getElementById('my-compare-answers');
             if (!b || !zone) return null;
             const br = b.getBoundingClientRect();
             const zr = zone.getBoundingClientRect();
             const ar = answers ? answers.getBoundingClientRect() : null;
+            const wr = work ? work.getBoundingClientRect() : null;
             return {
                 shown: b.style.display !== 'none',
                 w: Math.round(br.width),
@@ -500,7 +502,26 @@ test.describe('Воспроизведение сравнения — admin.html'
                 left: Math.round(br.left - zr.left),
                 zoneW: Math.round(zr.width),
                 zoneH: Math.round(zr.height),
-                reserve: ar && ar.height > 0 ? Math.round(zr.bottom - ar.top) : 0
+                reserve: ar && ar.height > 0 ? Math.round(zr.bottom - ar.top) : 0,
+                // Рабочий элемент #stim — та же геометрия, что у рамки: стимул и сетка
+                // считаются от поля, а не от зоны целиком.
+                work: wr
+                    ? {
+                          w: Math.round(wr.width),
+                          h: Math.round(wr.height),
+                          left: Math.round(wr.left - zr.left),
+                          top: Math.round(wr.top - zr.top)
+                      }
+                    : null,
+                cellsOut: Array.from(document.querySelectorAll('#stim .grid-cell')).filter((c) => {
+                    const cr = c.getBoundingClientRect();
+                    return (
+                        cr.left < wr.left - 1 ||
+                        cr.top < wr.top - 1 ||
+                        cr.right > wr.right + 1 ||
+                        cr.bottom > wr.bottom + 1
+                    );
+                }).length
             };
         });
         expect(fieldBox.shown, 'границы рабочего поля сравнения показаны').toBe(true);
@@ -508,6 +529,12 @@ test.describe('Воспроизведение сравнения — admin.html'
         expect(fieldBox.w, 'рабочее поле — квадрат').toBe(fieldBox.h);
         expect(fieldBox.h, 'сторона = высота зоны минус блок ответов').toBe(fieldBox.zoneH - fieldBox.reserve);
         expect(Math.abs(fieldBox.left - Math.round((fieldBox.zoneW - fieldBox.h) / 2)), 'по центру зоны').toBeLessThanOrEqual(1);
+        expect(fieldBox.work, 'рабочий элемент #stim есть').not.toBeNull();
+        expect(fieldBox.work.w, 'рабочий элемент — тот же квадрат').toBe(fieldBox.w);
+        expect(fieldBox.work.h, 'рабочий элемент — тот же квадрат по высоте').toBe(fieldBox.h);
+        expect(fieldBox.work.left, 'рабочий элемент по центру зоны').toBe(fieldBox.left);
+        expect(fieldBox.work.top, 'рабочий элемент прижат к верху').toBe(0);
+        expect(fieldBox.cellsOut, 'клетки сравнения не выходят за рабочее поле').toBe(0);
 
         for (let i = 0; i < 2; i++) {
             await page.waitForFunction(() => window.AppPlayer.getCompareState()?.responsePhaseActive === true, {
@@ -698,6 +725,16 @@ test.describe('Границы рабочего поля — admin.html', () => {
             n.delay2 = 30;
             n.seriesSize = 1;
             n.seriesCount = 1;
+            // Сетка положения с линиями + случайное положение стимула: сетка и стимул
+            // должны считаться от рабочего поля, а не от зоны целиком.
+            n.singleGridEnabled = true;
+            n.singleGridX = 2;
+            n.singleGridY = 2;
+            n.singleGridRandomCell = false;
+            n.singleGridShowLines = true;
+            n.singleGridFixedRow = 1;
+            n.singleGridFixedCol = 0;
+            n.singleRandomPos = true;
             window.AppEditor.requestRenderGraph();
             return n.id;
         });
@@ -720,11 +757,17 @@ test.describe('Границы рабочего поля — admin.html', () => {
         const box = await page.evaluate(() => {
             const b = document.getElementById('field-border');
             const zone = document.getElementById('stim-display');
+            const work = document.getElementById('stim');
             const arrows = document.getElementById('my-response-arrows');
+            const svg = document.querySelector('#stim svg');
+            const overlay = document.querySelector('#stim .single-grid-overlay');
             if (!b || !zone) return null;
             const br = b.getBoundingClientRect();
             const zr = zone.getBoundingClientRect();
             const kr = arrows ? arrows.getBoundingClientRect() : null;
+            const wr = work ? work.getBoundingClientRect() : null;
+            const sr = svg ? svg.getBoundingClientRect() : null;
+            const orr = overlay ? overlay.getBoundingClientRect() : null;
             return {
                 w: Math.round(br.width),
                 h: Math.round(br.height),
@@ -732,7 +775,34 @@ test.describe('Границы рабочего поля — admin.html', () => {
                 top: Math.round(br.top - zr.top),
                 zoneW: Math.round(zr.width),
                 zoneH: Math.round(zr.height),
-                reserve: kr && kr.height > 0 ? Math.round(zr.bottom - kr.top) : 0
+                reserve: kr && kr.height > 0 ? Math.round(zr.bottom - kr.top) : 0,
+                // Рабочий элемент #stim — та же геометрия, что у рамки.
+                work: wr
+                    ? {
+                          w: Math.round(wr.width),
+                          h: Math.round(wr.height),
+                          left: Math.round(wr.left - zr.left),
+                          top: Math.round(wr.top - zr.top)
+                      }
+                    : null,
+                // Линии сетки накрывают рабочее поле целиком и не выходят за него.
+                overlay: orr
+                    ? {
+                          w: Math.round(orr.width),
+                          h: Math.round(orr.height),
+                          left: Math.round(orr.left - wr.left),
+                          top: Math.round(orr.top - wr.top)
+                      }
+                    : null,
+                // Стимул (со сдвигом сетки/случайности) — внутри рабочего поля.
+                stimInside:
+                    !!sr &&
+                    !!wr &&
+                    sr.left >= wr.left - 1 &&
+                    sr.top >= wr.top - 1 &&
+                    sr.right <= wr.right + 1 &&
+                    sr.bottom <= wr.bottom + 1,
+                stimTransform: svg ? svg.style.transform || '' : ''
             };
         });
         expect(box.reserve, 'блок стрелок виден и учтён').toBeGreaterThan(0);
@@ -743,6 +813,16 @@ test.describe('Границы рабочего поля — admin.html', () => {
             Math.abs(box.left - Math.round((box.zoneW - box.h) / 2)),
             'квадрат по центру зоны по горизонтали'
         ).toBeLessThanOrEqual(1);
+        expect(box.work, 'рабочий элемент #stim есть').not.toBeNull();
+        expect(box.work.w, 'рабочий элемент — тот же квадрат').toBe(box.w);
+        expect(box.work.h, 'рабочий элемент — тот же квадрат по высоте').toBe(box.h);
+        expect(box.work.left, 'рабочий элемент по центру зоны').toBe(box.left);
+        expect(box.work.top, 'рабочий элемент прижат к верху').toBe(0);
+        expect(box.overlay, 'линии сетки лежат в рабочем поле').not.toBeNull();
+        expect([box.overlay.w, box.overlay.h], 'сетка = размер поля').toEqual([box.work.w, box.work.h]);
+        expect([box.overlay.left, box.overlay.top], 'сетка начинается от угла поля').toEqual([0, 0]);
+        expect(box.stimInside, 'стимул не выходит за рабочее поле').toBe(true);
+        expect(box.stimTransform, 'сдвиг стимула — от сетки поля').toMatch(/^translate\(/);
 
         await page.click('#btn-stop-player');
         await page.waitForTimeout(200);

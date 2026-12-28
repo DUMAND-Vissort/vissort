@@ -165,20 +165,41 @@ test.describe('Player — player.html', () => {
 
         // Границы рабочего поля «Определение»: квадрат со стороной «высота зоны
         // стимула минус блок стрелок» (в плоском сценарии включены по умолчанию).
+        // #stim — рабочий элемент: та же геометрия, что у рамки, стимул внутри поля.
         const box = await page.evaluate(() => {
             const b = document.getElementById('field-border');
             const zone = document.getElementById('stim-display');
+            const work = document.getElementById('stim');
             const rb = document.getElementById('response-buttons');
+            const svg = document.querySelector('#stim svg');
             if (!b || !zone) return null;
             const br = b.getBoundingClientRect();
             const zr = zone.getBoundingClientRect();
             const rr = rb ? rb.getBoundingClientRect() : null;
+            const wr = work ? work.getBoundingClientRect() : null;
+            const sr = svg ? svg.getBoundingClientRect() : null;
             return {
                 shown: b.style.display !== 'none',
                 w: Math.round(br.width),
                 h: Math.round(br.height),
                 zoneH: Math.round(zr.height),
-                reserve: rr && rr.height > 0 ? Math.round(zr.bottom - rr.top) : 0
+                reserve: rr && rr.height > 0 ? Math.round(zr.bottom - rr.top) : 0,
+                work: wr
+                    ? {
+                          w: Math.round(wr.width),
+                          h: Math.round(wr.height),
+                          left: Math.round(wr.left - zr.left),
+                          top: Math.round(wr.top - zr.top)
+                      }
+                    : null,
+                borderLeft: Math.round(br.left - zr.left),
+                stimInside:
+                    !!sr &&
+                    !!wr &&
+                    sr.left >= wr.left - 1 &&
+                    sr.top >= wr.top - 1 &&
+                    sr.right <= wr.right + 1 &&
+                    sr.bottom <= wr.bottom + 1
             };
         });
         expect(box, 'границы рабочего поля у пациента').not.toBeNull();
@@ -186,6 +207,12 @@ test.describe('Player — player.html', () => {
         expect(box.reserve, 'блок стрелок виден и учтён').toBeGreaterThan(0);
         expect(box.w, 'рабочее поле — квадрат').toBe(box.h);
         expect(box.h, 'сторона = высота зоны минус блок стрелок').toBe(box.zoneH - box.reserve);
+        expect(box.work, 'рабочий элемент #stim есть').not.toBeNull();
+        expect(box.work.w, 'рабочий элемент — тот же квадрат').toBe(box.w);
+        expect(box.work.h, 'рабочий элемент — тот же квадрат по высоте').toBe(box.h);
+        expect(box.work.left, 'рабочий элемент совпадает с рамкой').toBe(box.borderLeft);
+        expect(box.work.top, 'рабочий элемент прижат к верху зоны').toBe(0);
+        expect(box.stimInside, 'стимул не выходит за рабочее поле').toBe(true);
     });
 
     test('нажатие стрелки обрабатывается без ошибок', async ({ page }) => {

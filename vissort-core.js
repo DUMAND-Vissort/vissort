@@ -470,34 +470,92 @@
         }
     }
 
-    // ==================== ГРАНИЦЫ РАБОЧЕГО ПОЛЯ ====================
+    // ==================== РАБОЧЕЕ ПОЛЕ: ГРАНИЦЫ И ГЕОМЕТРИЯ ====================
     // Режимы «Определение» (узел «Стимул») и «Сравнение»: рабочее поле — квадрат,
     // вписанный в зону стимула. Сторона = высота зоны минус высота блока ответов
     // (стрелки направления или «Да / Нет»): квадрат центрируется по горизонтали и
-    // занимает полосу над блоком ответов. Элемент живёт в контейнере зоны
+    // занимает полосу над блоком ответов. Всё, что рисует плеер (стимул, сетка,
+    // клетки сравнения, периферия), считается от этого квадрата: `applyFieldArea`
+    // переносит в квадрат рабочий элемент (#stim), поэтому размеры и соотношения
+    // остаются внутри поля. Рамка (#field-border) живёт в контейнере зоны
     // (#stim-display), а не в #stim: #stim плееры чистят на каждом шаге.
-    // Клики пропускает (pointer-events: none), включается узлом (`showFieldBorder`).
+    // Клики рамка пропускает (pointer-events: none), включается узлом
+    // (`showFieldBorder`).
     const FIELD_BORDER_ID = 'field-border';
 
     // Сколько высоты зоны занимает блок ответов (его высота + отступ от низа зоны).
-    // Пока блок скрыт (display: none), rect нулевой — берём последний замер, иначе
-    // границы «прыгали» бы на всю зону до показа ответов.
+    // Скрытый блок (display: none) меряем, временно показав его невидимым: блоки
+    // ответов absolute/fixed, на раскладку зоны не влияют, кадр не рисуется —
+    // зато сторона поля не зависит от того, успели ли показать кнопки (первый шаг
+    // серии не «прыгает» на всю высоту зоны). Если замерить не удалось — берём
+    // последний известный замер.
     function fieldBorderReserve(container, block) {
         if (!block) return 0;
         const cr = container.getBoundingClientRect ? container.getBoundingClientRect() : null;
-        const br = block.getBoundingClientRect ? block.getBoundingClientRect() : null;
-        if (!cr || !br || cr.height <= 0 || br.height <= 0) return block._fbReserve || 0;
+        if (!cr || cr.height <= 0) return block._fbReserve || 0;
+        let br = block.getBoundingClientRect ? block.getBoundingClientRect() : null;
+        if (!br || br.height <= 0) {
+            const prevDisplay = block.style.display;
+            const prevVisibility = block.style.visibility;
+            block.style.visibility = 'hidden';
+            block.style.display = 'flex';
+            br = block.getBoundingClientRect();
+            block.style.display = prevDisplay;
+            block.style.visibility = prevVisibility;
+        }
+        if (!br || br.height <= 0) return block._fbReserve || 0;
         const reserve = Math.round(cr.bottom - br.top);
         if (reserve <= 0) return 0;
         block._fbReserve = Math.min(Math.round(cr.height), reserve);
         return block._fbReserve;
     }
 
-    function updateFieldBorder(container, block, visible) {
+    // Геометрия рабочего поля относительно зоны: квадрат по центру по горизонтали,
+    // прижат к верху. null — зона ещё не разложена.
+    function fieldRect(container, block) {
+        if (!container) return null;
+        const w = container.clientWidth || 0;
+        const h = container.clientHeight || 0;
+        if (w <= 0 || h <= 0) return null;
+        const reserve = fieldBorderReserve(container, block);
+        const side = Math.max(0, Math.min(h - reserve, w));
+        return { left: Math.round((w - side) / 2), top: 0, side: side, width: side, height: side };
+    }
+
+    // Рабочее поле как контейнер: `workEl` (#stim) получает геометрию квадрата —
+    // стимул центрируется в поле, а сетка, клетки сравнения и периферия считают
+    // размеры от него (они читают clientWidth/clientHeight этого элемента).
+    // visible === false возвращает элементу прежний вид (зона целиком).
+    function applyFieldArea(container, block, visible, workEl) {
+        const rect = visible ? fieldRect(container, block) : null;
+        if (workEl && workEl.style) {
+            if (rect && rect.side > 0) {
+                workEl.style.position = 'absolute';
+                workEl.style.left = rect.left + 'px';
+                workEl.style.top = rect.top + 'px';
+                workEl.style.width = rect.side + 'px';
+                workEl.style.height = rect.side + 'px';
+                workEl.style.overflow = 'hidden';
+            } else if (!visible) {
+                workEl.style.position = '';
+                workEl.style.left = '';
+                workEl.style.top = '';
+                workEl.style.width = '';
+                workEl.style.height = '';
+                workEl.style.overflow = '';
+            }
+            workEl._fieldRect = rect || null;
+        }
+        return rect;
+    }
+
+    // Рамка + рабочее поле. workEl необязателен (без него двигается только рамка).
+    function updateFieldBorder(container, block, visible, workEl) {
         if (!container) return null;
         let el = container.querySelector('#' + FIELD_BORDER_ID);
         if (!visible) {
             if (el) el.style.display = 'none';
+            applyFieldArea(container, block, false, workEl);
             return el;
         }
         if (!el) {
@@ -510,21 +568,23 @@
             container.appendChild(el);
         }
         el._fbBlock = block || null;
-        const w = container.clientWidth || 0;
-        const h = container.clientHeight || 0;
-        if (w <= 0 || h <= 0) return el; // зона ещё не разложена
-        const side = Math.max(0, h - fieldBorderReserve(container, block));
+        if (workEl) el._fbWork = workEl;
+        // Сначала поле, потом рамка: сторона у них одна и та же.
+        const rect = applyFieldArea(container, el._fbBlock, true, el._fbWork);
+        if (!rect) return el; // зона ещё не разложена
         el.style.display = 'block';
-        el.style.width = side + 'px';
-        el.style.height = side + 'px';
-        el.style.left = Math.round((w - side) / 2) + 'px';
-        el.style.top = '0px';
+        el.style.width = rect.side + 'px';
+        el.style.height = rect.side + 'px';
+        el.style.left = rect.left + 'px';
+        el.style.top = rect.top + 'px';
         return el;
     }
 
-    function hideFieldBorder(container) {
+    // Скрыть рамку; если передан рабочий элемент — вернуть ему всю зону.
+    function hideFieldBorder(container, workEl) {
         const el = container && container.querySelector ? container.querySelector('#' + FIELD_BORDER_ID) : null;
         if (el) el.style.display = 'none';
+        if (workEl) applyFieldArea(container, el ? el._fbBlock : null, false, workEl);
     }
 
     // Пересчёт при смене размера окна (поворот экрана, F11, панели браузера).
@@ -534,7 +594,7 @@
             for (let i = 0; i < list.length; i++) {
                 const el = list[i];
                 if (el.style.display === 'none' || !el.parentElement) continue;
-                updateFieldBorder(el.parentElement, el._fbBlock, true);
+                updateFieldBorder(el.parentElement, el._fbBlock, true, el._fbWork);
             }
         });
     }
@@ -861,7 +921,9 @@
         hashCode: hashCode,
         sha1: sha1,
         flashCell: flashCell,
-        // границы рабочего поля «Определение» / «Сравнение»
+        // границы и геометрия рабочего поля «Определение» / «Сравнение»
+        fieldRect: fieldRect,
+        applyFieldArea: applyFieldArea,
         updateFieldBorder: updateFieldBorder,
         hideFieldBorder: hideFieldBorder
     };

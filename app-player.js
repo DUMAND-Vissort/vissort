@@ -323,16 +323,19 @@
             }
         }
 
-        // ==================== ГРАНИЦЫ РАБОЧЕГО ПОЛЯ ====================
+        // ==================== РАБОЧЕЕ ПОЛЕ ====================
         // Режимы «Определение» (узел «Стимул») и «Сравнение»: квадрат со стороной
         // «высота зоны стимула минус блок ответов» (стрелки направления или «Да / Нет»).
-        // Рисует ядро (VissortCore.updateFieldBorder), включает узел (`showFieldBorder`).
+        // Ядро (VissortCore.updateFieldBorder) и рисует рамку, и переносит в квадрат
+        // рабочий элемент #stim — стимул, сетка, клетки и периферия считаются уже от
+        // поля (AppUtils читает clientWidth/clientHeight #stim). Включает узел
+        // (`showFieldBorder`).
         function syncFieldBorder(node) {
             const VC = global.VissortCore || {};
             if (!VC.updateFieldBorder || !stimDisplay) return;
             // У «Сравнения» стрелки направлений скрыты, блок ответов — «Да / Нет».
             const block = CMP.node ? cmpAnswers || myArrows : myArrows;
-            VC.updateFieldBorder(stimDisplay, block, !!node && node.showFieldBorder !== false);
+            VC.updateFieldBorder(stimDisplay, block, !!node && node.showFieldBorder !== false, stim);
         }
 
         function renderVisual(visual) {
@@ -346,6 +349,9 @@
             // Фон кадра дефокуса — периферийный цвет узла (как в v10); без кадра — фон стимула.
             const bg = frame ? node.dfPeriBg || { r: 0, g: 71, b: 171 } : visual.bg;
             dfFrameShown = !!frame;
+            // Рабочее поле — до раскладки стимула: сдвиг сетки/случайность считаются
+            // от квадрата поля, а не от зоны целиком.
+            if (node) syncFieldBorder(node);
             if (stim) {
                 if (frame) {
                     stim.innerHTML = '';
@@ -357,7 +363,6 @@
             }
             if (stimDisplay) stimDisplay.style.backgroundColor = `rgb(${bg.r},${bg.g},${bg.b})`;
             if (node) applyStimPosition(node, visual.size);
-            if (node) syncFieldBorder(node);
         }
 
         function hideStimulus() {
@@ -722,13 +727,14 @@
                 return;
             }
             hideStimulus();
-            if (stim) {
-                stim.style.position = 'relative';
-                stim.innerHTML = '';
-            }
+            if (stim) stim.innerHTML = '';
             if (stimDisplay) stimDisplay.style.backgroundColor = '#000';
             CMP.stepNumber = CMP.seriesStep + 1;
             const findSame = node.compareMode === 'find_same';
+            // Блок ответов и рабочее поле — до раскладки клеток: клетки считаются от
+            // квадрата поля, а его сторона зависит от высоты блока ответов.
+            cmpShowAnswerButtons(!findSame);
+            syncFieldBorder(node);
             let shown = true;
             if (findSame) shown = cmpShowFindSame(node);
             else cmpShowDirection(node);
@@ -742,10 +748,6 @@
             CMP.responsePhaseActive = true;
             CMP.responseStartTime = performance.now();
             CMP.lastResponse = { answered: false, isCorrect: false, reactionTimeMs: null };
-            cmpShowAnswerButtons(!findSame);
-            // Границы рабочего поля сравнения — после показа блока ответов: от его
-            // высоты зависит сторона квадрата.
-            syncFieldBorder(node);
             const dur = (CMP.cellParams[0] && CMP.cellParams[0].duration) || node.duration || 2000;
             CMP.duration = dur;
             CMP.showEndsAt = performance.now() + dur;
@@ -824,12 +826,10 @@
                 CMP.node = null;
                 cmpShowAnswerButtons(false);
                 if (global.VissortCore && global.VissortCore.hideFieldBorder) {
-                    global.VissortCore.hideFieldBorder(stimDisplay);
+                    // Рамка + возврат #stim ко всей зоне (hideFieldBorder с рабочим элементом).
+                    global.VissortCore.hideFieldBorder(stimDisplay, stim);
                 }
-                if (stim) {
-                    stim.innerHTML = '';
-                    stim.style.position = '';
-                }
+                if (stim) stim.innerHTML = '';
                 if (engine) engine.specialDone(ok ? 'correct' : 'wrong');
                 return;
             }
@@ -1219,9 +1219,9 @@
                 cmpAnswers = null;
             }
             if (global.VissortCore && global.VissortCore.hideFieldBorder) {
-                global.VissortCore.hideFieldBorder(stimDisplay);
+                // Рамка + возврат #stim ко всей зоне (hideFieldBorder с рабочим элементом).
+                global.VissortCore.hideFieldBorder(stimDisplay, stim);
             }
-            if (stim) stim.style.position = '';
             if (stimDisplay) stimDisplay.style.display = 'none';
             if (canvas) canvas.style.display = 'block';
             if (myArrows) myArrows.style.display = 'none';
