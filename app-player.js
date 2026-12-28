@@ -381,6 +381,13 @@
                 }
                 return;
             }
+            if (type === 'special-node') {
+                // Особый узел играет хост: сравнение — раундами (CMP выше).
+                const sn = rawById.get(String(payload.nodeId)) || null;
+                if (sn && sn.nodeType === 'COMPARE') cmpStart(sn);
+                else if (engine) engine.specialDone(null);
+                return;
+            }
             if (type === 'step-finished') {
                 if (payload.answer != null) {
                     console.log(
@@ -417,12 +424,24 @@
         // перерисовывает текущий вид на resume() — см. player-engine.js.
         function pauseRun() {
             if (!engine.pause()) return false;
+            // Раунды сравнения ведёт хост: его таймеры снимаем, ответ на паузе не
+            // принимаем (как в плеере пациента — player-graph.pause).
+            clearCmpTimers();
+            CMP.responsePhaseActive = false;
+            cmpShowAnswerButtons(false);
             hideStimulus();
             setRunningUi(true, true);
             return true;
         }
         function resumeRun() {
             if (!engine.resume()) return false;
+            // Пауза сняла раунд сравнения — он запускается заново (как в
+            // player-graph.resume: playGraphCompareRound).
+            if (CMP.node) {
+                cmpRound(CMP.node);
+                setRunningUi(true, false);
+                return true;
+            }
             // Мерцание/дефокус — поверх стимула, а он есть только в «Показе»:
             // в «Задержке 1» и «Ожидании ответа» экран пустой, украшать нечего.
             const timing = engine.getState().timing;
@@ -442,6 +461,381 @@
             else startBlink(node);
         }
 
+        // ==================== СРАВНЕНИЕ (узел COMPARE) ====================
+        // До этого узел «Сравнение» ▶ редактора не воспроизводился вовсе: движок
+        // знает только «Стимул», а сравнение — особый узел (как в плеере пациента,
+        // player-graph.js): хост сам играет раунды, движок ждёт specialDone().
+        // Два режима инспектора:
+        //   • «Сравнить направления» — две клетки со случайными направлениями,
+        //     ответ Да (одинаковые) / Нет (разные);
+        //   • «Найти одинаковые» — пары одинаковых клеток, клик по клеткам пары.
+        const CMP = {
+            node: null,
+            timers: [],
+            showTimer: null,
+            findSame: null,
+            answer: null,
+            responsePhaseActive: false,
+            responseStartTime: 0,
+            lastResponse: null,
+            duration: 0,
+            showEndsAt: 0,
+            seriesStep: 0,
+            seriesCorrect: 0,
+            seriesWrong: 0,
+            seriesNoAnswer: 0,
+            completedSeries: 0,
+            successfulSeries: 0,
+            failedSeries: 0,
+            stepNumber: 0,
+            seriesNumber: 1,
+            activeCells: [],
+            cellParams: []
+        };
+        let cmpAnswers = null;
+
+        function cmpTimer(fn, ms) {
+            const id = setTimeout(() => {
+                const i = CMP.timers.indexOf(id);
+                if (i !== -1) CMP.timers.splice(i, 1);
+                fn();
+            }, ms);
+            CMP.timers.push(id);
+            return id;
+        }
+        function clearCmpTimers() {
+            CMP.timers.forEach((t) => clearTimeout(t));
+            CMP.timers = [];
+            CMP.showTimer = null;
+        }
+        function cmpCanRun() {
+            if (!CMP.node) return false;
+            const ph = engine.getState().phase;
+            return ph !== 'paused' && ph !== 'done';
+        }
+        function cmpDefaultCell(node) {
+            const VC = global.VissortCore || {};
+            const dist = (node && node.stimDistance) || 1;
+            const ppi = (node && node.stimPPI) || 96;
+            const size = VC.acuityToSizePx ? VC.acuityToSizePx(1.0, dist, ppi) : 24;
+            return {
+                size, acuity: 1.0, distance: dist, ppi,
+                stimR: 255, stimG: 255, stimB: 255, bgR: 0, bgG: 0, bgB: 0, duration: 2000
+            };
+        }
+        // Клетка сетки сравнения — как в плеере пациента (player-single.createCellElement):
+        // абсолютно позиционированный блок в #stim, стимул — SVG ядра.
+        function cmpCell(cell, params, direction, idx) {
+            if (!stim || !cell) return null;
+            const VC = global.VissortCore || {};
+            const gx = Math.max(1, parseInt(CMP.node && CMP.node.gridX, 10) || 3);
+            const gy = Math.max(1, parseInt(CMP.node && CMP.node.gridY, 10) || 3);
+            const cw = stim.offsetWidth / gx;
+            const chh = stim.offsetHeight / gy;
+            const el = document.createElement('div');
+            el.className = 'grid-cell';
+            el.dataset.index = idx != null ? idx : -1;
+            el.style.cssText =
+                `left:${cell.col * cw}px;top:${cell.row * chh}px;width:${cw}px;height:${chh}px;` +
+                'display:flex;align-items:center;justify-content:center;position:absolute;box-sizing:border-box;' +
+                `border:3px solid transparent;background:rgb(${params.bgR || 0},${params.bgG || 0},${params.bgB || 0});`;
+            const svg = VC.getStimulusSVG
+                ? VC.getStimulusSVG(
+                      {
+                          stimType: 'LETTER_E',
+                          stimDirection: direction,
+                          stimR: params.stimR != null ? params.stimR : 255,
+                          stimG: params.stimG != null ? params.stimG : 255,
+                          stimB: params.stimB != null ? params.stimB : 255,
+                          bgR: params.bgR || 0,
+                          bgG: params.bgG || 0,
+                          bgB: params.bgB || 0
+                      },
+                      params.size || 24
+                  )
+                : null;
+            el.innerHTML = svg ? svg.html : '';
+            stim.appendChild(el);
+            return el;
+        }
+        function cmpRandomDirection() {
+            const VC = global.VissortCore || {};
+            if (typeof VC.randomDirection === 'function') return VC.randomDirection();
+            const d = ['\u0432\u0432\u0435\u0440\u0445', '\u0432\u043d\u0438\u0437', '\u0432\u043b\u0435\u0432\u043e', '\u0432\u043f\u0440\u0430\u0432\u043e'];
+            return d[Math.floor(Math.random() * d.length)];
+        }
+
+        // ---- раунд «Сравнить направления»: две клетки, Да/Нет ----
+        function cmpShowDirection(node) {
+            const cells = CMP.activeCells.slice().sort(() => Math.random() - 0.5);
+            const d1 = cmpRandomDirection();
+            const d2 = cmpRandomDirection();
+            CMP.answer = d1 === d2;
+            CMP.findSame = null;
+            const p0 = CMP.cellParams[0] || cmpDefaultCell(node);
+            const p1 = CMP.cellParams[1] || p0;
+            cmpCell(cells[0], p0, d1, 0);
+            cmpCell(cells[1], p1, d2, 1);
+        }
+
+        // ---- раунд «Найти одинаковые»: пары клеток, клик по паре ----
+        function cmpShowFindSame(node) {
+            const want = Math.max(1, Math.min(20, parseInt(node.pairsCount, 10) || 2));
+            const pc = CMP.activeCells.length < want * 2 ? Math.floor(CMP.activeCells.length / 2) : want;
+            if (pc < 1) return false;
+            const sh = CMP.activeCells.slice().sort(() => Math.random() - 0.5);
+            const chosen = sh.slice(0, pc * 2);
+            const pairs = [];
+            for (let i = 0; i < pc; i++) {
+                pairs.push({ cells: [chosen[i * 2], chosen[i * 2 + 1]], direction: cmpRandomDirection(), found: false });
+            }
+            CMP.findSame = { pairs, firstSelectedIdx: null, foundCells: [], cells: chosen, pairsCount: pc };
+            chosen.forEach((cell, idx) => {
+                const dir = pairs[Math.floor(idx / 2)].direction;
+                const params = CMP.cellParams[idx] || CMP.cellParams[CMP.cellParams.length - 1] || cmpDefaultCell(node);
+                const el = cmpCell(cell, params, dir, idx);
+                if (el)
+                    el.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        cmpFindSameClick(idx);
+                    });
+            });
+            return true;
+        }
+
+        function cmpFindSameClick(idx) {
+            if (!CMP.responsePhaseActive || !CMP.findSame) return;
+            const fs = CMP.findSame;
+            const VC = global.VissortCore || {};
+            if (!fs.cells[idx] || fs.foundCells.indexOf(idx) !== -1) return;
+            if (fs.firstSelectedIdx === null) {
+                fs.firstSelectedIdx = idx;
+                if (VC.flashCell) VC.flashCell(idx, 'selected');
+                return;
+            }
+            const fi = fs.firstSelectedIdx;
+            if (fi === idx) {
+                fs.firstSelectedIdx = null;
+                if (VC.flashCell) VC.flashCell(idx, 'unselect');
+                return;
+            }
+            if (Math.floor(fi / 2) === Math.floor(idx / 2)) {
+                fs.foundCells.push(fi, idx);
+                const pair = fs.pairs[Math.floor(fi / 2)];
+                if (pair) pair.found = true;
+                if (VC.flashCell) {
+                    VC.flashCell(fi, 'found');
+                    VC.flashCell(idx, 'found');
+                }
+                fs.firstSelectedIdx = null;
+                if (fs.pairs.every((p) => p.found)) {
+                    // Все пары найдены — раунд закрыт верно (как в плеере пациента).
+                    CMP.responsePhaseActive = false;
+                    clearCmpTimers();
+                    CMP.lastResponse = {
+                        answered: true,
+                        isCorrect: true,
+                        reactionTimeMs: Math.max(0, performance.now() - (CMP.responseStartTime || performance.now()))
+                    };
+                    console.log('[app-player] Сравнение: все пары найдены');
+                    hideStimulus();
+                    cmpProcessAnswer(true);
+                }
+            } else {
+                if (VC.flashCell) {
+                    VC.flashCell(fi, 'unselect');
+                    VC.flashCell(idx, 'wrong');
+                }
+                fs.firstSelectedIdx = null;
+            }
+        }
+
+        // ---- кнопки ответа «Да / Нет» на оверлее ----
+        function ensureCmpAnswers() {
+            if (cmpAnswers) return cmpAnswers;
+            cmpAnswers = document.createElement('div');
+            cmpAnswers.id = 'my-compare-answers';
+            cmpAnswers.style.cssText =
+                'position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%);' +
+                'display: none; gap: 16px; z-index: 10005;';
+            const mk = (id, text, val) => {
+                const b = document.createElement('button');
+                b.id = id;
+                b.textContent = text;
+                b.style.cssText =
+                    'min-width: 150px; height: 64px; border-radius: 12px; background: #1e1e28;' +
+                    ' border: 2px solid #3f3f46; color: #fff; font-size: 20px; cursor: pointer;' +
+                    " font-family: 'Segoe UI', sans-serif; pointer-events: auto; z-index: 10006;";
+                b.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    cmpHandleAnswer(val);
+                });
+                return b;
+            };
+            cmpAnswers.appendChild(mk('cmp-answer-yes', 'Да (одинаковые)', true));
+            cmpAnswers.appendChild(mk('cmp-answer-no', 'Нет (разные)', false));
+            document.body.appendChild(cmpAnswers);
+            return cmpAnswers;
+        }
+        function cmpShowAnswerButtons(on) {
+            if (on) ensureCmpAnswers();
+            if (cmpAnswers) cmpAnswers.style.display = on ? 'flex' : 'none';
+            // Стрелки направлений на время узла «Сравнение» скрыты всегда: в
+            // «направлениях» вместо них «Да/Нет», в «найди пары» ответ — клик по клетке.
+            if (myArrows) myArrows.style.display = !on && !CMP.node ? 'flex' : 'none';
+        }
+
+        // ---- раунд: показать клетки → ждать ответ (таймер показа) ----
+        function cmpRound(node) {
+            if (!cmpCanRun()) return;
+            clearCmpTimers();
+            if (CMP.seriesStep >= (node.seriesSize || 6)) {
+                cmpFinishSeries(node);
+                return;
+            }
+            hideStimulus();
+            if (stim) {
+                stim.style.position = 'relative';
+                stim.innerHTML = '';
+            }
+            if (stimDisplay) stimDisplay.style.backgroundColor = '#000';
+            CMP.stepNumber = CMP.seriesStep + 1;
+            const findSame = node.compareMode === 'find_same';
+            let shown = true;
+            if (findSame) shown = cmpShowFindSame(node);
+            else cmpShowDirection(node);
+            if (!shown) {
+                // Клеток меньше двух — раунд невозможен, считаем ошибкой.
+                CMP.seriesStep++;
+                CMP.seriesWrong++;
+                cmpTimer(() => { if (cmpCanRun()) cmpRound(node); }, node.delay2 != null ? node.delay2 : 1000);
+                return;
+            }
+            CMP.responsePhaseActive = true;
+            CMP.responseStartTime = performance.now();
+            CMP.lastResponse = { answered: false, isCorrect: false, reactionTimeMs: null };
+            cmpShowAnswerButtons(!findSame);
+            const dur = (CMP.cellParams[0] && CMP.cellParams[0].duration) || node.duration || 2000;
+            CMP.duration = dur;
+            CMP.showEndsAt = performance.now() + dur;
+            CMP.showTimer = cmpTimer(() => {
+                CMP.showTimer = null;
+                if (!CMP.responsePhaseActive) return;
+                CMP.responsePhaseActive = false;
+                CMP.seriesNoAnswer++;
+                CMP.lastResponse = { answered: false, isCorrect: false };
+                console.log(`[app-player] Сравнение: нет ответа (шаг ${CMP.seriesStep + 1})`);
+                hideStimulus();
+                cmpShowAnswerButtons(false);
+                if (CMP.seriesStep >= (node.seriesSize || 6)) cmpFinishSeries(node);
+                else
+                    cmpTimer(
+                        () => { if (cmpCanRun()) cmpRound(node); },
+                        node.delay2 != null ? node.delay2 : 1000
+                    );
+            }, dur);
+        }
+
+        function cmpHandleAnswer(answer) {
+            if (!CMP.responsePhaseActive || !CMP.node) return;
+            const ok = answer === CMP.answer;
+            CMP.responsePhaseActive = false;
+            clearCmpTimers();
+            CMP.lastResponse = {
+                answered: true,
+                isCorrect: ok,
+                reactionTimeMs: Math.max(0, performance.now() - (CMP.responseStartTime || performance.now()))
+            };
+            hideStimulus();
+            cmpShowAnswerButtons(false);
+            console.log(`[app-player] Сравнение: ответ ${answer ? 'Да' : 'Нет'}, верно: ${ok}`);
+            if (global.Voice) global.Voice.sayKey(ok ? 'correct' : 'wrong', { cancel: true });
+            cmpProcessAnswer(ok);
+        }
+
+        function cmpProcessAnswer(isCorrect) {
+            const node = CMP.node;
+            if (!node) return;
+            if (isCorrect) CMP.seriesCorrect++;
+            else CMP.seriesWrong++;
+            CMP.seriesStep++;
+            if (CMP.seriesStep >= (node.seriesSize || 6)) {
+                cmpFinishSeries(node);
+                return;
+            }
+            cmpTimer(
+                () => { if (cmpCanRun()) cmpRound(node); },
+                node.delay2 != null ? node.delay2 : 1000
+            );
+        }
+
+        // Серия сравнения отыграна: порог «Критерий правильности», счёт серий узла
+        // («Серий всего») и переход дальше по графу через движок (specialDone).
+        function cmpFinishSeries(node) {
+            clearCmpTimers();
+            const VC = global.VissortCore || {};
+            const th = node.seriesThreshold || (VC.getThreshold ? VC.getThreshold(node.seriesSize || 6) : 4);
+            const ok = CMP.seriesCorrect >= th;
+            CMP.completedSeries++;
+            if (ok) CMP.successfulSeries++;
+            else CMP.failedSeries++;
+            console.log(
+                `[app-player] Серия сравнения завершена: ${node.id}, исход: ${ok ? 'correct' : 'wrong'}` +
+                    ` (${CMP.successfulSeries}/${node.seriesCount || 5})`
+            );
+            CMP.seriesCorrect = CMP.seriesWrong = CMP.seriesNoAnswer = 0;
+            CMP.seriesStep = 0;
+            CMP.findSame = null;
+            if (CMP.completedSeries >= (node.seriesCount || 5)) {
+                CMP.responsePhaseActive = false;
+                cmpShowAnswerButtons(false);
+                CMP.node = null;
+                if (stim) {
+                    stim.innerHTML = '';
+                    stim.style.position = '';
+                }
+                if (engine) engine.specialDone(ok ? 'correct' : 'wrong');
+                return;
+            }
+            CMP.seriesNumber++;
+            cmpTimer(
+                () => { if (cmpCanRun()) cmpRound(node); },
+                node.delay2 != null ? node.delay2 : 1000
+            );
+        }
+
+        function cmpStart(node) {
+            if (!node) return;
+            clearCmpTimers();
+            CMP.node = node;
+            CMP.findSame = null;
+            CMP.answer = null;
+            CMP.responsePhaseActive = false;
+            CMP.seriesStep = 0;
+            CMP.seriesCorrect = 0;
+            CMP.seriesWrong = 0;
+            CMP.seriesNoAnswer = 0;
+            CMP.completedSeries = 0;
+            CMP.successfulSeries = 0;
+            CMP.failedSeries = 0;
+            CMP.stepNumber = 0;
+            CMP.seriesNumber = 1;
+            CMP.activeCells = (Array.isArray(node.activeCells) ? node.activeCells : []).filter(
+                (c) => c && c.row >= 0 && c.col >= 0
+            );
+            if (CMP.activeCells.length < 2) CMP.activeCells = [{ row: 0, col: 0 }, { row: 0, col: 1 }];
+            CMP.cellParams = (Array.isArray(node.cellParams) ? node.cellParams : []).slice();
+            while (CMP.cellParams.length < CMP.activeCells.length) CMP.cellParams.push(cmpDefaultCell(node));
+            hideStimulus();
+            cmpShowAnswerButtons(false);
+            console.log(`[app-player] Сравнение: узел ${node.id}, режим ${node.compareMode || 'direction'}`);
+            cmpTimer(
+                () => { if (cmpCanRun()) cmpRound(node); },
+                node.delay1 != null ? node.delay1 : 0
+            );
+        }
+
         // Тайминги шага. У узла «Стимул» их задаёт только кадр ЖС (frame.lifecycle,
         // секунды) — см. frameTimingMs; берём их и при выключенной «Динамике»,
         // иначе статический узел играл по node.duration/delay1/delay2
@@ -458,6 +852,10 @@
                 // как плеер пациента (seriesCount → seriesTotal). Иначе ▶ играл бы
                 // одну серию, а поле «Серий всего» ни на что не влияло.
                 { seriesTotal: Math.max(1, parseInt(n.seriesCount, 10) || 1) },
+                // Узел «Сравнение» играет хост (см. CMP выше): движок только
+                // сообщает 'special-node' и ждёт specialDone(). Без этого ▶
+                // пытался играть сравнение как «Стимул» — пустой экран.
+                { special: n.nodeType === 'COMPARE' },
                 frameTimingMs(n) || {
                     durationMs: showWindowMs(n),
                     responseMs: 0,
@@ -569,6 +967,10 @@
         document.body.appendChild(infoBox);
 
         function renderInfo() {
+            if (CMP.node) {
+                renderCompareInfo();
+                return;
+            }
             const st = engine.getState();
             const totals = timingById.get(String(st.nodeId)) || null;
             const timing = st.timing || null;
@@ -581,6 +983,35 @@
             let html = `<div style="color:#9ca3af;margin-bottom:4px;">${head}</div>`;
             TIMING_ROWS.forEach(([key, label]) => {
                 const total = totals ? totals[key] : 0;
+                const on = !!timing && timing.slot === key;
+                const color = on ? '#fde047' : '#94a3b8';
+                const rest = on ? ` → ${secs(timing.remainingMs)}` : '';
+                html +=
+                    `<div style="color:${color};${on ? 'font-weight:bold;' : ''}">` +
+                    `${on ? '▶ ' : '&nbsp;&nbsp;'}${label}: ${total > 0 ? secs(total) : '—'}${rest}</div>`;
+            });
+            infoBox.innerHTML = html;
+        }
+
+        // Окно таймингов для узла «Сравнение»: раунды ведёт хост (CMP), поэтому
+        // цифры берём из его состояния, а не из движка (у особого узла слоты пустые).
+        function renderCompareInfo() {
+            const n = CMP.node;
+            const timing = CMP.responsePhaseActive
+                ? { slot: 'show', remainingMs: Math.max(0, CMP.showEndsAt - performance.now()) }
+                : null;
+            const head =
+                `Шаг ${CMP.stepNumber || 1}/${n.seriesSize || '—'}` +
+                (isPausedRun() ? ' · ПАУЗА' : '');
+            const totals = {
+                delay1: n.delay1 || 0,
+                show: CMP.duration || n.duration || 0,
+                response: 0,
+                delay2: n.delay2 != null ? n.delay2 : 1000
+            };
+            let html = `<div style="color:#9ca3af;margin-bottom:4px;">${head}</div>`;
+            TIMING_ROWS.forEach(([key, label]) => {
+                const total = totals[key] || 0;
                 const on = !!timing && timing.slot === key;
                 const color = on ? '#fde047' : '#94a3b8';
                 const rest = on ? ` → ${secs(timing.remainingMs)}` : '';
@@ -627,6 +1058,10 @@
         };
 
         function renderSeries() {
+            if (CMP.node) {
+                renderCompareSeries();
+                return;
+            }
             const st = engine.getState();
             if (!st.nodeId || !st.seriesSize) {
                 seriesBox.innerHTML = '';
@@ -666,6 +1101,37 @@
             seriesBox.innerHTML = html;
         }
 
+        // Окно счётчика серий для узла «Сравнение»: счётчики ведёт хост (CMP).
+        function renderCompareSeries() {
+            const n = CMP.node;
+            const size = n.seriesSize || 6;
+            const total = n.seriesCount || 5;
+            const threshold = n.seriesThreshold || null;
+            const correct = CMP.seriesCorrect || 0;
+            const wrong = CMP.seriesWrong || 0;
+            const noAnswer = CMP.seriesNoAnswer || 0;
+            const marks = [];
+            const push = (kind, cnt) => {
+                for (let i = 0; i < cnt && marks.length < size; i++)
+                    marks.push(`<span style="color:${SERIES_COLOR[kind]};">${SERIES_MARK[kind]}</span>`);
+            };
+            push('correct', correct);
+            push('wrong', wrong);
+            push('noAnswer', noAnswer);
+            push('pending', size);
+            const ok = threshold != null && correct >= threshold;
+            const head =
+                `Серия ${CMP.seriesNumber}/${total}` +
+                (threshold != null ? ` · критерий ${threshold}` : '') +
+                (isPausedRun() ? ' · ПАУЗА' : '');
+            const verdict = threshold != null ? ` из ${threshold}${ok ? ' \u2713' : ''}` : '';
+            let html = `<div style="color:#9ca3af;margin-bottom:4px;">${head}</div>`;
+            html += `<div style="letter-spacing:2px;margin-bottom:2px;">${marks.join(' ')}</div>`;
+            html += `<div style="color:${ok ? '#4ade80' : '#e5e7eb'};">Правильных: ${correct}${verdict}</div>`;
+            html += `<div style="color:#94a3b8;">Ошибок: ${wrong} · без ответа: ${noAnswer}</div>`;
+            seriesBox.innerHTML = html;
+        }
+
         const infoTimer = setInterval(() => {
             renderInfo();
             renderSeries();
@@ -676,6 +1142,18 @@
         // Один слушатель на запуск (в v10 он добавлялся на каждый шаг и снимался
         // только по таймауту — после ответа оставался висеть).
         function onKeyDown(e) {
+            // Сравнение направлений: ← = «Да» (одинаковые), → = «Нет» (разные) —
+            // та же раскладка, что в плеере пациента (player-runtime keydown).
+            if (CMP.node && CMP.node.compareMode !== 'find_same') {
+                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                    if (CMP.responsePhaseActive) {
+                        e.preventDefault();
+                        cmpHandleAnswer(e.key === 'ArrowLeft');
+                    }
+                    return;
+                }
+                if (KEY_DIR[e.key]) return; // ▲▼ в сравнении — не ответ
+            }
             const dir = KEY_DIR[e.key];
             if (dir) engine.answer(dir);
         }
@@ -684,6 +1162,12 @@
         // ==================== ВЫХОД В РЕДАКТОР ====================
         function teardown() {
             stopBlink();
+            // Раунды сравнения — таймеры хоста: снимаем вместе с движком.
+            clearCmpTimers();
+            CMP.node = null;
+            CMP.findSame = null;
+            CMP.responsePhaseActive = false;
+            if (cmpAnswers) cmpAnswers.style.display = 'none';
             lastStimulus = null;
             document.removeEventListener('keydown', onKeyDown);
             if (stim) stim.style.filter = 'none';
@@ -695,6 +1179,11 @@
             clearInterval(infoTimer);
             infoBox.remove();
             seriesBox.remove();
+            if (cmpAnswers) {
+                cmpAnswers.remove();
+                cmpAnswers = null;
+            }
+            if (stim) stim.style.position = '';
             if (stimDisplay) stimDisplay.style.display = 'none';
             if (canvas) canvas.style.display = 'block';
             if (myArrows) myArrows.style.display = 'none';
@@ -767,7 +1256,33 @@
         );
         document.body.appendChild(controls);
 
-        active = { engine, teardown, cleanupUi, pause: pauseRun, resume: resumeRun, isPaused: isPausedRun };
+        active = {
+            engine,
+            teardown,
+            cleanupUi,
+            pause: pauseRun,
+            resume: resumeRun,
+            isPaused: isPausedRun,
+            // Состояние узла «Сравнение» (для отладки и тестов): раунды ведёт хост,
+            // в getState() движка их нет.
+            compare: () =>
+                CMP.node
+                    ? {
+                          nodeId: CMP.node.id,
+                          mode: CMP.node.compareMode || 'direction',
+                          seriesNumber: CMP.seriesNumber,
+                          completedSeries: CMP.completedSeries,
+                          stepNumber: CMP.stepNumber,
+                          seriesStep: CMP.seriesStep,
+                          seriesCorrect: CMP.seriesCorrect,
+                          seriesWrong: CMP.seriesWrong,
+                          seriesNoAnswer: CMP.seriesNoAnswer,
+                          responsePhaseActive: CMP.responsePhaseActive,
+                          answer: CMP.answer,
+                          cells: stim ? stim.querySelectorAll('.grid-cell').length : 0
+                      }
+                    : null
+        };
         setRunningUi(true, false);
         engine.start();
     }
@@ -780,7 +1295,8 @@
         resumeTraining,
         isRunning: () => !!active,
         isPaused: () => !!active && active.isPaused(),
-        getState: () => (active ? active.engine.getState() : null)
+        getState: () => (active ? active.engine.getState() : null),
+        getCompareState: () => (active && active.compare ? active.compare() : null)
     };
     console.log('[AppPlayer] loaded (v12 — хост над PlayerEngine + ⏸/⏹)');
 })(window);

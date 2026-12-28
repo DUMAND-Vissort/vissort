@@ -772,9 +772,120 @@
         if (!node) return;
         if (node.nodeType === 'STIMULUS') {
             applyStimulusInspectorChanges(node);
+        } else if (node.nodeType === 'COMPARE') {
+            applyCompareInspectorChanges(node);
+        } else if (node.nodeType === 'READING') {
+            applyReadingInspectorChanges(node);
         }
         requestRenderGraph();
         updateInspector();
+    }
+
+    // Имя и «ожидать ответы» — общие поля всех инспекторов. Возвращает false,
+    // если имя занято (тогда остальные поля узла не трогаем, как у «Стимула»).
+    function applyCommonInspectorFields(node) {
+        const nameEl = document.getElementById('inp-name');
+        if (nameEl) {
+            const newName = nameEl.value.trim();
+            const isDuplicate = state.nodes.some(n => n.id !== node.id && n.name === newName);
+            if (isDuplicate) {
+                VissortDialog.alert('Имя "' + newName + '" уже занято. Выберите другое.');
+                return false;
+            }
+            node.name = newName || 'Без имени';
+        }
+        const actEl = document.getElementById('inp-active');
+        if (actEl) node.isActive = actEl.checked;
+        return true;
+    }
+
+    // ==================== ПРИМЕНЕНИЕ: СРАВНЕНИЕ ====================
+    // Раньше «💾 Применить» у узла «Сравнение» ничего не сохраняло: applyInspectorChanges
+    // знал только STIMULUS, поэтому правки инспектора терялись при перерисовке.
+    function applyCompareInspectorChanges(node) {
+        if (!applyCommonInspectorFields(node)) return;
+        const v = (id) => document.getElementById(id);
+        const intIn = (id, def, min, max) => {
+            const el = v(id);
+            if (!el) return def;
+            const n = parseInt(el.value, 10);
+            return Math.max(min, Math.min(max, Number.isFinite(n) ? n : def));
+        };
+        // Тайминги: значение + единица измерения → мс (0 — «без паузы»).
+        const msIn = (id, def) => {
+            const el = v(id);
+            if (!el) return def;
+            const unit = v(id + '-unit')?.value || 'ms';
+            const n = parseFloat(el.value);
+            return Math.max(0, Math.round(unitToMs(Number.isFinite(n) ? n : msToUnit(def, unit), unit)));
+        };
+        if (v('inp-cmp-mode')) node.compareMode = v('inp-cmp-mode').value === 'find_same' ? 'find_same' : 'direction';
+        node.pairsCount = intIn('inp-cmp-pairs', node.pairsCount || 2, 1, 20);
+        node.gridX = intIn('inp-cmp-gx', node.gridX || 3, 2, 6);
+        node.gridY = intIn('inp-cmp-gy', node.gridY || 3, 1, 6);
+        node.seriesSize = intIn('inp-cmp-ss', node.seriesSize || 6, 1, 20);
+        node.seriesThreshold = intIn('inp-cmp-st', node.seriesThreshold || 4, 1, 20);
+        node.seriesCount = intIn('inp-cmp-sc', node.seriesCount || 10, 1, 50);
+        const adapt = v('inp-cmp-adaptive');
+        if (adapt) node.adaptiveAcuity = adapt.checked;
+        node.delay1 = msIn('inp-cmp-d1', node.delay1 || 0);
+        node.duration = msIn('inp-cmp-dur', node.duration || 0);
+        node.response = msIn('inp-cmp-resp', node.response || 0);
+        node.delay2 = msIn('inp-cmp-d2', node.delay2 || 0);
+        // Активные клетки и параметры клеток — из превью инспектора (как у «Сетки»
+        // стимула): dataset.selected + блоки .cmp-cell-block.
+        if (typeof inspectorEl._cmpReadGrid === 'function') {
+            const cells = (inspectorEl._cmpReadGrid() || []).filter(
+                (c) => c && c.row >= 0 && c.row < node.gridY && c.col >= 0 && c.col < node.gridX
+            );
+            if (cells.length >= 2) node.activeCells = cells;
+        }
+        if (typeof inspectorEl._cmpReadCells === 'function') {
+            const params = inspectorEl._cmpReadCells() || [];
+            if (params.length) node.cellParams = params;
+        }
+    }
+
+    // ==================== ПРИМЕНЕНИЕ: ЧТЕНИЕ ====================
+    // Та же дыра, что у сравнения: «💾 Применить» у узла «Чтение» молча терял правки.
+    function applyReadingInspectorChanges(node) {
+        if (!applyCommonInspectorFields(node)) return;
+        const v = (id) => document.getElementById(id);
+        const num = (id, def, min, max) => {
+            const el = v(id);
+            if (!el) return def;
+            const n = parseFloat(el.value);
+            return Math.max(min, Math.min(max, Number.isFinite(n) ? n : def));
+        };
+        if (v('inp-reading-font')) node.readingFontFamily = v('inp-reading-font').value.trim() || 'Segoe UI';
+        if (v('inp-reading-bold')) node.readingFontWeight = v('inp-reading-bold').checked ? 'bold' : 'normal';
+        if (v('inp-reading-acuity')) node.readingAcuity = num('inp-reading-acuity', node.readingAcuity || 1.0, 0.1, 1.0);
+        if (v('inp-reading-distance')) node.readingDistance = num('inp-reading-distance', node.readingDistance || 1, 0.1, 20);
+        if (v('inp-reading-text-color')) node.readingTextColor = hexToRgb(v('inp-reading-text-color').value);
+        if (v('inp-reading-bg-mode')) node.readingBgMode = v('inp-reading-bg-mode').value;
+        if (v('inp-rd-bg-color')) node.readingBgColor = hexToRgb(v('inp-rd-bg-color').value);
+        if (v('inp-rd-split-left-width')) node.readingSplitLeftWidthPercent = num('inp-rd-split-left-width', 50, 0, 100);
+        if (v('inp-rd-split-left-color')) node.readingSplitLeftColor = hexToRgb(v('inp-rd-split-left-color').value);
+        if (v('inp-rd-split-right-color')) node.readingSplitRightColor = hexToRgb(v('inp-rd-split-right-color').value);
+        if (v('inp-rd-grad-mid-enabled')) node.readingGradientMidEnabled = v('inp-rd-grad-mid-enabled').checked;
+        if (v('inp-rd-grad-left-color')) node.readingGradientLeftColor = hexToRgb(v('inp-rd-grad-left-color').value);
+        if (v('inp-rd-grad-mid-color')) node.readingGradientMidColor = hexToRgb(v('inp-rd-grad-mid-color').value);
+        if (v('inp-rd-grad-mid-pos')) node.readingGradientMidPosition = num('inp-rd-grad-mid-pos', 50, 0, 100);
+        if (v('inp-rd-grad-right-color')) node.readingGradientRightColor = hexToRgb(v('inp-rd-grad-right-color').value);
+        if (v('inp-rd-dyn-mode')) node.readingDynamicMode = v('inp-rd-dyn-mode').value;
+        if (v('inp-rd-dyn-start')) node.readingDynamicStartColor = hexToRgb(v('inp-rd-dyn-start').value);
+        if (v('inp-rd-dyn-end')) node.readingDynamicEndColor = hexToRgb(v('inp-rd-dyn-end').value);
+        if (v('inp-rd-dyn-duration')) node.readingDynamicDuration = Math.round(num('inp-rd-dyn-duration', 10, 0.1, 600) * 1000);
+        if (v('inp-rd-dyn-loop')) node.readingDynamicLoop = v('inp-rd-dyn-loop').checked;
+        if (v('inp-rd-dyn-reverse')) node.readingDynamicReverse = v('inp-rd-dyn-reverse').checked;
+        if (v('inp-reading-autosave')) node.autoSaveBookmark = v('inp-reading-autosave').checked;
+        // Время показа: 0 = «до кнопки» (как в подсказке инспектора).
+        const durEl = v('inp-reading-duration');
+        if (durEl) {
+            const unit = v('inp-reading-duration-unit')?.value || 'ms';
+            const n = parseFloat(durEl.value);
+            node.duration = Math.max(0, Math.round(unitToMs(Number.isFinite(n) ? n : 0, unit)));
+        }
     }
 
     function applyStimulusInspectorChanges(node) {
@@ -906,6 +1017,7 @@
         updateStimulusInspector, updateLogicInspector,
         updateCompareInspector, updateReadingInspector,
         initInspectorEvents, applyInspectorChanges, applyStimulusInspectorChanges,
+        applyCompareInspectorChanges, applyReadingInspectorChanges,
         bindContrastControls, contrastFromBrightness,
         nearestPhysioD, brightnessForD
     };

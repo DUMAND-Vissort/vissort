@@ -317,3 +317,291 @@ test.describe('Связи узлов — admin.html', () => {
         expect(errors, 'без исключений на странице').toEqual([]);
     });
 });
+
+// Режим «Сравнение» (узел COMPARE ⚖️):
+//   • «💾 Применить» не сохранял настройки — applyInspectorChanges знал только STIMULUS,
+//     поэтому правки инспектора терялись при перерисовке;
+//   • ▶ редактора не воспроизводил узел вовсе — движок играл его как «Стимул»
+//     (пустой экран, стрелки вместо Да/Нет). Теперь сравнение ведёт хост
+//     (app-player.js → CMP), как в плеере пациента (player-graph.js).
+test.describe('Режим «Сравнение» — admin.html', () => {
+    test.beforeEach(async ({ page }) => {
+        await mockAdminLogin(page);
+        await page.goto('/admin.html');
+        await page.waitForSelector('#main-layout', { state: 'visible', timeout: 20000 });
+    });
+
+    test('«💾 Применить» сохраняет настройки сравнения', async ({ page }) => {
+        const cmpId = await page.evaluate(() => {
+            const st = window.AppState;
+            st.nodes.length = 0;
+            st.connections.length = 0;
+            window.AppEditor.createNewNode('COMPARE', 100, 100);
+            window.AppEditor.requestRenderGraph();
+            return st.nodes[0].id;
+        });
+        await page.waitForTimeout(300);
+
+        await page.selectOption('#inp-cmp-mode', 'find_same');
+        await page.fill('#inp-cmp-pairs', '3');
+        await page.fill('#inp-cmp-gx', '4');
+        await page.fill('#inp-cmp-gy', '2');
+        await page.fill('#inp-cmp-ss', '4');
+        await page.fill('#inp-cmp-st', '3');
+        await page.fill('#inp-cmp-sc', '7');
+        // Тайминги: единицы измерения — как их показал инспектор (мс/с/мин)
+        await page.fill('#inp-cmp-d1', '2');
+        await page.fill('#inp-cmp-dur', '1.5');
+        await page.selectOption('#inp-cmp-dur-unit', 's');
+        await page.fill('#inp-cmp-d2', '250');
+        await page.selectOption('#inp-cmp-d2-unit', 'ms');
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+
+        const node = await page.evaluate((nid) => {
+            const n = window.AppState.nodes.find((x) => x.id === nid);
+            return {
+                compareMode: n.compareMode,
+                pairsCount: n.pairsCount,
+                gridX: n.gridX,
+                gridY: n.gridY,
+                seriesSize: n.seriesSize,
+                seriesThreshold: n.seriesThreshold,
+                seriesCount: n.seriesCount,
+                delay1: n.delay1,
+                duration: n.duration,
+                delay2: n.delay2,
+                uiMode: document.getElementById('inp-cmp-mode')?.value,
+                uiPairs: document.getElementById('inp-cmp-pairs')?.value,
+                uiSeriesCount: document.getElementById('inp-cmp-sc')?.value
+            };
+        }, cmpId);
+
+        expect(node.compareMode).toBe('find_same');
+        expect(node.pairsCount).toBe(3);
+        expect(node.gridX).toBe(4);
+        expect(node.gridY).toBe(2);
+        expect(node.seriesSize).toBe(4);
+        expect(node.seriesThreshold).toBe(3);
+        expect(node.seriesCount).toBe(7);
+        expect(node.delay1, '«Задержка 1»: 2 в поле → 2000 мс').toBe(2000);
+        expect(node.duration, '«Время показа»: 1.5 с → 1500 мс').toBe(1500);
+        expect(node.delay2, '«Задержка 2»: 250 мс').toBe(250);
+        // Инспектор перерисован из сохранённого узла — значения не сбросились
+        expect(node.uiMode).toBe('find_same');
+        expect(node.uiPairs).toBe('3');
+        expect(node.uiSeriesCount).toBe('7');
+    });
+});
+
+// ▶ редактора для узла «Сравнение»: раньше узел игрался как «Стимул» — пустой экран
+// и стрелки направлений вместо Да/Нет. Теперь раунды ведёт хост (app-player.js → CMP).
+test.describe('Воспроизведение сравнения — admin.html', () => {
+    test.beforeEach(async ({ page }) => {
+        await mockAdminLogin(page);
+        await page.goto('/admin.html');
+        await page.waitForSelector('#main-layout', { state: 'visible', timeout: 20000 });
+    });
+
+    test('▶ «Сравнить направления»: две клетки, ответ Да/Нет, переход к стимулу', async ({ page }) => {
+        const errors = [];
+        const logs = [];
+        page.on('console', (m) => logs.push(m.text() || ''));
+        page.on('pageerror', (e) => errors.push(String(e)));
+
+        const ids = await page.evaluate(() => {
+            const st = window.AppState;
+            st.nodes.length = 0;
+            st.connections.length = 0;
+            window.AppEditor.createNewNode('COMPARE', 100, 100);
+            window.AppEditor.createNewNode('STIMULUS', 420, 100);
+            const [cmp, stim] = st.nodes;
+            cmp.isStart = true;
+            cmp.compareMode = 'direction';
+            cmp.activeCells = [{ row: 0, col: 0 }, { row: 0, col: 1 }];
+            cmp.cellParams = cmp.cellParams.map((c) => Object.assign({}, c, { duration: 8000 }));
+            cmp.seriesSize = 2;
+            cmp.seriesCount = 1;
+            cmp.seriesThreshold = 1;
+            cmp.delay1 = 50;
+            cmp.delay2 = 50;
+            stim.duration = 400;
+            stim.seriesSize = 1;
+            stim.seriesCount = 1;
+            stim.delay1 = 30;
+            stim.delay2 = 30;
+            st.connections.push({ fromId: cmp.id, toId: stim.id, isLoop: false, outcome: null });
+            window.AppEditor.requestRenderGraph();
+            return { cmpId: cmp.id, stimId: stim.id };
+        });
+        await page.waitForTimeout(300);
+        await page.click('#btn-player');
+
+        await page.waitForFunction(
+            () => {
+                const st = window.AppPlayer?.getCompareState?.();
+                return st && st.responsePhaseActive && st.cells === 2;
+            },
+            { timeout: 10000 }
+        );
+        expect(await page.locator('#stim .grid-cell').count(), 'две клетки сравнения').toBe(2);
+        await expect(page.locator('#cmp-answer-yes'), 'кнопка «Да» на оверлее').toBeVisible();
+        await expect(page.locator('#cmp-answer-no'), 'кнопка «Нет» на оверлее').toBeVisible();
+        expect(
+            await page.evaluate(() => document.getElementById('my-response-arrows')?.style.display),
+            'стрелки направлений в сравнении скрыты'
+        ).toBe('none');
+
+        for (let i = 0; i < 2; i++) {
+            await page.waitForFunction(() => window.AppPlayer.getCompareState()?.responsePhaseActive === true, {
+                timeout: 10000
+            });
+            const st = await page.evaluate(() => window.AppPlayer.getCompareState());
+            await page.click(st.answer ? '#cmp-answer-yes' : '#cmp-answer-no');
+            await page.waitForTimeout(200);
+        }
+
+        // Оба шага серии верны → серия засчитана, движок идёт к следующему узлу графа
+        await page.waitForFunction((sid) => window.AppPlayer.getState()?.nodeId === sid, ids.stimId, {
+            timeout: 10000
+        });
+        expect(
+            logs.some((l) => l.includes('Серия сравнения завершена') && l.includes('исход: correct')),
+            'серия сравнения засчитана'
+        ).toBe(true);
+        expect(errors, 'без исключений на странице').toEqual([]);
+        await page.click('#btn-stop-player');
+    });
+
+    test('▶ «Найти одинаковые»: пары клеток по клику закрывают раунд', async ({ page }) => {
+        const errors = [];
+        const logs = [];
+        page.on('console', (m) => logs.push(m.text() || ''));
+        page.on('pageerror', (e) => errors.push(String(e)));
+
+        await page.evaluate(() => {
+            const st = window.AppState;
+            st.nodes.length = 0;
+            st.connections.length = 0;
+            window.AppEditor.createNewNode('COMPARE', 100, 100);
+            const n = st.nodes[0];
+            n.isStart = true;
+            n.compareMode = 'find_same';
+            n.gridX = 3;
+            n.gridY = 2;
+            n.activeCells = [
+                { row: 0, col: 0 },
+                { row: 0, col: 1 },
+                { row: 1, col: 0 },
+                { row: 1, col: 1 }
+            ];
+            n.pairsCount = 2;
+            n.cellParams = [0, 1, 2, 3].map(() => ({
+                size: 16,
+                acuity: 1,
+                stimR: 255,
+                stimG: 255,
+                stimB: 255,
+                bgR: 0,
+                bgG: 0,
+                bgB: 0,
+                duration: 8000
+            }));
+            n.seriesSize = 1;
+            n.seriesCount = 1;
+            n.seriesThreshold = 1;
+            n.delay1 = 50;
+            n.delay2 = 50;
+            window.AppEditor.requestRenderGraph();
+        });
+        await page.waitForTimeout(300);
+        await page.click('#btn-player');
+
+        await page.waitForFunction(
+            () => {
+                const st = window.AppPlayer?.getCompareState?.();
+                return st && st.responsePhaseActive && st.cells === 4;
+            },
+            { timeout: 10000 }
+        );
+        expect(await page.locator('#cmp-answer-yes').isVisible(), 'кнопки Да/Нет в «найти пары» не нужны').toBe(
+            false
+        );
+
+        for (const [a, b] of [
+            [0, 1],
+            [2, 3]
+        ]) {
+            await page.locator(`#stim .grid-cell[data-index="${a}"]`).click();
+            await page.waitForTimeout(120);
+            await page.locator(`#stim .grid-cell[data-index="${b}"]`).click();
+            await page.waitForTimeout(200);
+        }
+
+        await page.waitForFunction(() => window.AppPlayer.getState()?.phase === 'done', { timeout: 10000 });
+        expect(logs.some((l) => l.includes('все пары найдены')), 'пары найдены').toBe(true);
+        expect(
+            logs.some((l) => l.includes('Серия сравнения завершена') && l.includes('исход: correct')),
+            'серия засчитана'
+        ).toBe(true);
+        expect(errors, 'без исключений на странице').toEqual([]);
+    });
+});
+
+// Узел «Чтение»: та же дыра в «💾 Применить» (applyInspectorChanges знал только STIMULUS).
+test.describe('«Применить» у узла «Чтение» — admin.html', () => {
+    test.beforeEach(async ({ page }) => {
+        await mockAdminLogin(page);
+        await page.goto('/admin.html');
+        await page.waitForSelector('#main-layout', { state: 'visible', timeout: 20000 });
+    });
+
+    test('сохраняет шрифт, остроту, дистанцию, фон и время показа', async ({ page }) => {
+        const id = await page.evaluate(() => {
+            const st = window.AppState;
+            st.nodes.length = 0;
+            st.connections.length = 0;
+            window.AppEditor.createNewNode('READING', 100, 100);
+            window.AppEditor.requestRenderGraph();
+            return st.nodes[0].id;
+        });
+        await page.waitForTimeout(300);
+
+        await page.fill('#inp-reading-font', 'Arial');
+        await page.check('#inp-reading-bold');
+        await page.selectOption('#inp-reading-acuity', '0.5');
+        await page.fill('#inp-reading-distance', '2');
+        await page.selectOption('#inp-reading-bg-mode', 'split');
+        await page.fill('#inp-rd-split-left-width', '30');
+        await page.fill('#inp-reading-duration', '45');
+        await page.selectOption('#inp-reading-duration-unit', 's');
+        await page.uncheck('#inp-reading-autosave');
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+
+        const node = await page.evaluate((nid) => {
+            const n = window.AppState.nodes.find((x) => x.id === nid);
+            return {
+                font: n.readingFontFamily,
+                weight: n.readingFontWeight,
+                acuity: n.readingAcuity,
+                distance: n.readingDistance,
+                bgMode: n.readingBgMode,
+                splitLeft: n.readingSplitLeftWidthPercent,
+                duration: n.duration,
+                autoSave: n.autoSaveBookmark,
+                uiBgMode: document.getElementById('inp-reading-bg-mode')?.value
+            };
+        }, id);
+
+        expect(node.font).toBe('Arial');
+        expect(node.weight).toBe('bold');
+        expect(node.acuity).toBe(0.5);
+        expect(node.distance).toBe(2);
+        expect(node.bgMode).toBe('split');
+        expect(node.splitLeft).toBe(30);
+        expect(node.duration, '45 с → 45000 мс').toBe(45000);
+        expect(node.autoSave).toBe(false);
+        expect(node.uiBgMode, 'инспектор перерисован из сохранённого узла').toBe('split');
+    });
+});
