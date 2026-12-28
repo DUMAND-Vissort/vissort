@@ -932,6 +932,68 @@ test.describe('Воспроизведение чтения — admin.html', () =
         expect(errors, 'без исключений на странице').toEqual([]);
         await page.click('#btn-stop-player');
     });
+
+    // Запрос владельца: «в чтении нет ответов» → чтение должно закрываться по ответу
+    // («⏹ Закончить» в панели чтения), а не только по «Времени показа» узла.
+    test('⏹ «Закончить» закрывает чтение по ответу, не дожидаясь «Времени показа»', async ({
+        page
+    }) => {
+        const errors = [];
+        const logs = [];
+        page.on('console', (m) => logs.push(m.text() || ''));
+        page.on('pageerror', (e) => errors.push(String(e)));
+
+        const ids = await page.evaluate(() => {
+            const st = window.AppState;
+            st.nodes.length = 0;
+            st.connections.length = 0;
+            window._books = window._books || {};
+            window._books['test-book'] = { name: 'test.txt', text: 'Текст для чтения по ответу.' };
+            window.AppEditor.createNewNode('READING', 100, 100);
+            window.AppEditor.createNewNode('STIMULUS', 420, 100);
+            const [rd, stim] = st.nodes;
+            rd.isStart = true;
+            rd.bookId = 'test-book';
+            // Полминуты: по таймеру ▶ стоял бы на чтении всё это время.
+            rd.duration = 30000;
+            stim.duration = 400;
+            stim.seriesSize = 1;
+            stim.seriesCount = 1;
+            stim.delay1 = 30;
+            stim.delay2 = 30;
+            st.connections.push({ fromId: rd.id, toId: stim.id, isLoop: false, outcome: null });
+            window.AppEditor.requestRenderGraph();
+            return { rdId: rd.id, stimId: stim.id };
+        });
+        await page.waitForTimeout(300);
+        await page.click('#btn-player');
+
+        await page.waitForFunction(
+            () => {
+                const s = window.AppPlayer?.getReadingState?.();
+                return s && s.visible && s.paragraphs === 1;
+            },
+            { timeout: 10000 }
+        );
+        const started = Date.now();
+        await page.click('#reading-finish');
+        await page.waitForFunction((sid) => window.AppPlayer.getState()?.nodeId === sid, ids.stimId, {
+            timeout: 5000
+        });
+        expect(Date.now() - started, 'узел закрыт кнопкой, а не «Временем показа» (30 с)').toBeLessThan(
+            5000
+        );
+        expect(
+            await page.evaluate(() => document.getElementById('reading-viewport').style.display),
+            'текст убран после ответа'
+        ).toBe('none');
+        expect(
+            logs.some((l) => l.includes('[app-player] Чтение завершено')),
+            'чтение завершено по ответу'
+        ).toBe(true);
+        expect(errors, 'без исключений на странице').toEqual([]);
+        await page.click('#btn-stop-player');
+    });
 });
 
 // Границы рабочего поля (запрос владельца 27.12.2026): в режимах «Определение» (узел

@@ -939,16 +939,27 @@
             if (physio) physio.style.display = 'none';
         }
 
-        // Текст прочитан (время показа узла вышло или остановлен ▶): идём дальше по графу.
-        function readFinish() {
+        // Текст прочитан — идём дальше по графу. Ответ «Закончить» (кнопка панели
+        // чтения) закрывает узел сразу, «Время показа» — запасной выход по таймеру:
+        // раньше таймер был единственным, и ▶ стоял на чтении до конца времени узла.
+        function readFinish(reason) {
             if (READ.guard) return;
             READ.guard = true;
             clearReadTimers();
             readHideDom();
             READ.node = null;
             if (myArrows && !CMP.node) myArrows.style.display = 'flex';
-            console.log('[app-player] Чтение завершено');
+            console.log(`[app-player] Чтение завершено${reason ? ': ' + reason : ''}`);
             if (engine) engine.specialDone('done');
+        }
+
+        // «⏹ Закончить» — ответ-подтверждение чтения (как в плеере пациента:
+        // player-runtime → finishGraphReading). Свой слушатель, потому что обработчик
+        // app.js (finishReadingNode) только прячет панель и чистит текст — ходу ▶ он
+        // не сообщает. Когда ▶ не крутит чтение (режим чтения редактора), READ.node
+        // пуст и кнопка работает как раньше.
+        function onReadFinishClick() {
+            if (READ.node) readFinish('кнопка «Закончить»');
         }
 
         function readStart(node) {
@@ -1005,10 +1016,11 @@
             readTimer(() => {
                 if (global.scrollReadingToPage) global.scrollReadingToPage(0);
             }, 80);
-            // «Время показа» узла; 0 — как у плеера пациента: чтение до 60 с.
+            // «Время показа» узла — запасной выход, если «Закончить» не нажали;
+            // 0 — как у плеера пациента: чтение до 60 с.
             const dur = node.duration > 0 ? node.duration : 60000;
-            console.log(`[app-player] Чтение: узел ${node.id}, ${dur} мс`);
-            READ.timerId = readTimer(readFinish, dur);
+            console.log(`[app-player] Чтение: узел ${node.id}, ${dur} мс (или ответ «⏹ Закончить»)`);
+            READ.timerId = readTimer(() => readFinish('время показа'), dur);
         }
 
         // Тайминги шага. У узла «Стимул» их задаёт только кадр ЖС (frame.lifecycle,
@@ -1352,6 +1364,9 @@
             if (dir) engine.answer(dir);
         }
         document.addEventListener('keydown', onKeyDown);
+        // Ответ «Закончить» в панели чтения (свой слушатель на запуск; снимаем в teardown).
+        const readFinishBtn = document.getElementById('reading-finish');
+        if (readFinishBtn) readFinishBtn.addEventListener('click', onReadFinishClick);
 
         // ==================== ВЫХОД В РЕДАКТОР ====================
         function teardown() {
@@ -1369,6 +1384,7 @@
             readHideDom();
             lastStimulus = null;
             document.removeEventListener('keydown', onKeyDown);
+            if (readFinishBtn) readFinishBtn.removeEventListener('click', onReadFinishClick);
             if (stim) stim.style.filter = 'none';
             engine.stop(); // снимает таймеры и кадр ЖС, скрывает стимул
         }
