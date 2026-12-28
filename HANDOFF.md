@@ -36,8 +36,9 @@
 > **29.12.2026 (ветка `main`):** CDN-хвост закрыт — `face-api.min.js`, веса `models/*` и шрифт Сивцева
 > `assets/fonts/Sivtsev-Eye-Chart.otf` лежат в репозитории, `cdn.jsdelivr.net` убран из CSP, сторож —
 > `tests/no-cdn.spec.js` (6 тестов); флейк тайминг-тестов `inspector-playback` вылечен (слоты меряются по
-> `performance.now()`); в CI добавлены `npm run lint` (0 errors) и `npm run test:node`. Полный прогон:
-> `npx playwright test` — **80 passed / 2 skipped**, `npm run test:node` — 47. Подробности — §12 (последние блоки).
+> `performance.now()`); в CI добавлены `npm run lint` (0 errors) и `npm run test:node`; плеер пациента `user.html`
+> впервые под функциональными тестами (`tests/user.spec.js`, 7 тестов). Полный прогон:
+> `npx playwright test` — **87 passed / 2 skipped**, `npm run test:node` — 47. Подробности — §12 (последние блоки).
 
 ---
 
@@ -210,6 +211,12 @@
   - `eslint.config.js`: `ignores` — `archive/**`, `_archive/**`, `_backup_*/**` (архив давал 2510 ошибок `no-undef` из 3208); в `globals` добавлены 117 имён классических скриптов — браузерные (`Audio`, `Event`, `name`) и кросс-файловые (`VissortDialog`, `hexToRgb`, `blinkThreshold`, `readingTotalPages`, `escapeHtml` и др., список сверен с объявлениями в root `*.js`); `no-redeclare` — с `builtinGlobals: false`, иначе flat-config глобалы считались «встроенными» и объявление имени в своём же файле (`let acuityToSizePx = …` в `app.js`) давало ложное «already defined as a built-in global variable».
   - Итог: `npm run lint` → **0 errors / 225 warnings** (только `no-unused-vars`, не блокируют), `npm run test:node` → 47 passed. `.prettierignore`: `archive/`, `_archive/`, `_backup_*/`. Prettier по репозиторию целиком НЕ применялся: `prettier --check .` показывает 131 файл и до этих правок, шага prettier в CI нет.
 
+- **`tests/user.spec.js` — функциональные тесты плеера пациента (29.12.2026)**
+  - Пробел: `user.html` проверялся только косвенно — `login.spec.js` (редирект не-админа, тест пропускается без `TEST_EMAIL`/`TEST_PASSWORD`) и `no-cdn.spec.js` (нет запросов на CDN). Ни формы входа, ни сценариев из БД, ни меню игр, ни старта/стопа, ни истории тесты не трогали.
+  - Новый спек (7 тестов; мок Supabase как в `tests/player.spec.js` — сессия в `localStorage` + заглушки `auth/v1`, `rest/v1/user_scenarios`, `rest/v1/scenarios`, `rest/v1/test_results`): без сессии открывается `#auth-modal` и «▶ Начать» заблокирована; после входа — `#hdr-user` = email, `#hdr-scenario` = имя сценария, кнопка «🎮 Игры» с меню из двух ссылок (`/pyatnashki.html`, `/differences-wolf.html`, закрывается по Esc); «▶ Начать» рисует стимул, нажатие `.btn-resp[data-dir]` попадает в счётчики (`cnt-correct`/`cnt-incorrect`/`cnt-noanswer`); «⏹ Стоп» возвращает «▶ Начать»; «📊 История» показывает «Пока нет результатов»; «Выйти» возвращает форму входа; за весь сценарий — ни одной JS-ошибки и ни одного запроса на `cdn.jsdelivr.net` / `unpkg.com` / `cdnjs.cloudflare.com`.
+  - Проверено на реальном бэкенде (разовый spec, удалён): вход `test@vissort.com` на `admin.html` → редирект на `user.html` (локально `npx serve` отдаёт чистый URL `/user`, на проде — `/user.html`), `#hdr-user` = email, сценарий из БД «Сценарий 01.10.2026, 20:24:34» (single) подхватился, оверлей скрыт, «▶ Начать» активна, `pageerror` — 0. В консоли только известный шум: `frame-ancestors` в `<meta>` игнорируется (см. PROJECT-MAP) и блок CSP для `wss://mc.yandex.ru/solid.ws` (Метрика, `connect-src`).
+  - Прогон: `user` 7/7; полный `npx playwright test` — **87 passed / 2 skipped** (89 тестов, 15 файлов); с заданными `TEST_EMAIL`/`TEST_PASSWORD` — **88 passed / 1 skipped** (зеленеет «не-админ редиректится на user.html»); `npm run test:node` 47; `npm run lint` — 0 errors.
+
 ### 13. Не менялось, работает как раньше
 - Граф (`app-editor.js`): узлы, связи, ветвление по `outcome`, автоимена, уникальность имён.
 - Плеер пациента (`player-graph.js`) — с §8 хост над `player-engine.js`; поведение графа (серии, ветвление по `outcome`, отложенная пауза «без ответов», чтение, сравнение) сохранено.
@@ -299,7 +306,7 @@
 ## ✅ Регламент проверки после правок
 
 1. `node --check app.js`, `node --check app-inspector.js`, `node --check app-player.js`, `node --check player-engine.js`, `node --check vissort-stimulus.js`, `node --check vissort-core.js`.
-2. Автотесты: `npx playwright test` (сервер поднимается сам на :5500) — **80 passed / 2 skipped** на 29.12.2026 (полный прогон идёт в любом окружении: `supabase.min.js`, `jszip.min.js`, `face-api.min.js`, `models/*` и шрифт Сивцева — локальные, см. §12); `npm run test:node` — 47 passed; `npm run lint` — 0 errors (225 warnings `no-unused-vars`). В CI (`test.yml`) эти три команды идут подряд: `npm run lint` → `npm run test:node` → `npx playwright test`.
+2. Автотесты: `npx playwright test` (сервер поднимается сам на :5500) — **87 passed / 2 skipped** (89 тестов, 15 файлов) на 29.12.2026; с заданными `TEST_EMAIL`/`TEST_PASSWORD` — 88 passed / 1 skipped (полный прогон идёт в любом окружении: `supabase.min.js`, `jszip.min.js`, `face-api.min.js`, `models/*` и шрифт Сивцева — локальные, см. §12); `npm run test:node` — 47 passed; `npm run lint` — 0 errors (225 warnings `no-unused-vars`). В CI (`test.yml`) эти три команды идут подряд: `npm run lint` → `npm run test:node` → `npx playwright test`. Плеер пациента — `tests/user.spec.js` (7 тестов, мок Supabase).
 3. Живой браузер (Live Server) → `admin.html` → консоль: `[zoom] installed`, `[new] installed`, без `[fix]` и без `[app] init() failed`.
 4. Стимул → «🎨 Цвет, яркость и динамика» → ползунок контраста −60…+60 → поля яркостей меняются на глазах; «💾 Применить» → плеер: соотношение стимул/фон видно. В списке «цвет / D» первые два пункта — ⚪ Белый и ⚫ Чёрный (вне шкалы, без диоптрий).
 5. «⚡ Динамика» снять → масштаб/яркость конца скрыты, старт/тайминги/шаг/режим активны, списки цветов старт/конец активны (в каждом первыми идут ⚪ Белый и ⚫ Чёрный); ▶: «Задержка 1» — пустой экран, «Показ» — стимул на экране, «Ожидание ответа» — стимул скрыт (ответ ещё принимается), «Задержка 2» — пусто.
