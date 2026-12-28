@@ -555,6 +555,20 @@
                   )
                 : null;
             el.innerHTML = svg ? svg.html : '';
+            // «Случайное положение стимула» (узел «Сравнение»): стимул гуляет внутри
+            // своей клетки, не выходя за её границы — запас (клетка − рамка − стимул)/2,
+            // как в AppUtils.randomCellOffset для «Сетки положения».
+            if (CMP.node && CMP.node.singleRandomPos === true) {
+                const svgEl = el.querySelector('svg');
+                const size = params.size || 24;
+                const border = 3;
+                const dxM = Math.max(0, (cw - border * 2 - size) / 2);
+                const dyM = Math.max(0, (chh - border * 2 - size) / 2);
+                if (svgEl && (dxM > 0 || dyM > 0)) {
+                    const rnd = () => (Math.random() * 2 - 1);
+                    svgEl.style.transform = `translate(${rnd() * dxM}px, ${rnd() * dyM}px)`;
+                }
+            }
             stim.appendChild(el);
             return el;
         }

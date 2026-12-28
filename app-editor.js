@@ -161,6 +161,7 @@
                 width: 200, height: 180, name: 'Сравнение', compareMode: 'direction', pairsCount: 2,
                 gridX: 3, gridY: 3, activeCells: [{ row: 0, col: 0 }, { row: 0, col: 1 }],
                 cellParams: [defaultCompareCellParams(), defaultCompareCellParams()],
+                stimDistance: dd, stimPPI: dp, singleRandomPos: false,
                 seriesCount: 10, seriesSize: 6, seriesThreshold: 4, adaptiveAcuity: true,
                 delay1: 1000, duration: 2000, delay2: 1000, isActive: true, isStart: false,
                 branching: { enabled: false, outcomes: { correct: null, wrong: null, timeout: null } }

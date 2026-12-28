@@ -42,7 +42,10 @@
   // ---- defaultCellParams ----
   function defaultCellParams() {
     var PS = st();
-    var d = (PS.userScenario && PS.userScenario.params && PS.userScenario.params.distanceMeters) || 1;
+    var d =
+      (PS.gCurrentCompareNode && PS.gCurrentCompareNode.stimDistance) ||
+      (PS.userScenario && PS.userScenario.params && PS.userScenario.params.distanceMeters) ||
+      1;
     var ppi = (PS.userScenario && PS.userScenario.params && PS.userScenario.params.ppi) || PS.screenPPI || 96;
     var acuityToSizePx = core().acuityToSizePx || function () { return 16; };
     return {
@@ -80,6 +83,16 @@
       size
     );
     el.innerHTML = svgData.html;
+    // «Случайное положение стимула» узла «Сравнение»: стимул гуляет внутри клетки,
+    // не выходя за её границы (запас — половина разницы клетки и стимула).
+    if (PS.gCurrentCompareNode && PS.gCurrentCompareNode.singleRandomPos === true) {
+      var svgEl = el.querySelector('svg');
+      var dxM = Math.max(0, (cw - 6 - size) / 2);
+      var dyM = Math.max(0, (ch - 6 - size) / 2);
+      if (svgEl && (dxM > 0 || dyM > 0)) {
+        svgEl.style.transform = 'translate(' + (Math.random() * 2 - 1) * dxM + 'px, ' + (Math.random() * 2 - 1) * dyM + 'px)';
+      }
+    }
     sd.appendChild(el);
   }
 

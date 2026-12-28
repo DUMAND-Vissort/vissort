@@ -349,6 +349,8 @@ test.describe('Режим «Сравнение» — admin.html', () => {
         await page.fill('#inp-cmp-ss', '4');
         await page.fill('#inp-cmp-st', '3');
         await page.fill('#inp-cmp-sc', '7');
+        await page.fill('#inp-cmp-dist', '2.5');
+        await page.check('#inp-cmp-random-pos');
         // Тайминги: единицы измерения — как их показал инспектор (мс/с/мин)
         await page.fill('#inp-cmp-d1', '2');
         await page.fill('#inp-cmp-dur', '1.5');
@@ -371,6 +373,13 @@ test.describe('Режим «Сравнение» — admin.html', () => {
                 delay1: n.delay1,
                 duration: n.duration,
                 delay2: n.delay2,
+                stimDistance: n.stimDistance,
+                singleRandomPos: n.singleRandomPos,
+                cellSize: n.cellParams[0] && n.cellParams[0].size,
+                cellDistance: n.cellParams[0] && n.cellParams[0].distance,
+                expectedSize: window.VissortCore.acuityToSizePx(1.0, 2.5, n.stimPPI || 96),
+                uiDist: document.getElementById('inp-cmp-dist')?.value,
+                uiRandomPos: document.getElementById('inp-cmp-random-pos')?.checked,
                 uiMode: document.getElementById('inp-cmp-mode')?.value,
                 uiPairs: document.getElementById('inp-cmp-pairs')?.value,
                 uiSeriesCount: document.getElementById('inp-cmp-sc')?.value
@@ -387,6 +396,13 @@ test.describe('Режим «Сравнение» — admin.html', () => {
         expect(node.delay1, '«Задержка 1»: 2 в поле → 2000 мс').toBe(2000);
         expect(node.duration, '«Время показа»: 1.5 с → 1500 мс').toBe(1500);
         expect(node.delay2, '«Задержка 2»: 250 мс').toBe(250);
+        expect(node.stimDistance, '«Дистанция (м)»: 2.5').toBe(2.5);
+        expect(node.singleRandomPos, '«Случайное положение стимула» включено').toBe(true);
+        // Размер стимула в клетке пересчитан от новой дистанции
+        expect(node.cellDistance).toBe(2.5);
+        expect(Math.abs(node.cellSize - node.expectedSize)).toBeLessThan(0.01);
+        expect(node.uiDist).toBe('2.5');
+        expect(node.uiRandomPos).toBe(true);
         // Инспектор перерисован из сохранённого узла — значения не сбросились
         expect(node.uiMode).toBe('find_same');
         expect(node.uiPairs).toBe('3');
@@ -425,6 +441,7 @@ test.describe('Воспроизведение сравнения — admin.html'
             cmp.seriesThreshold = 1;
             cmp.delay1 = 50;
             cmp.delay2 = 50;
+            cmp.singleRandomPos = true;
             stim.duration = 400;
             stim.seriesSize = 1;
             stim.seriesCount = 1;
@@ -445,6 +462,13 @@ test.describe('Воспроизведение сравнения — admin.html'
             { timeout: 10000 }
         );
         expect(await page.locator('#stim .grid-cell').count(), 'две клетки сравнения').toBe(2);
+        const offsets = await page.evaluate(() =>
+            Array.from(document.querySelectorAll('#stim .grid-cell svg')).map((s) => s.style.transform || '')
+        );
+        expect(offsets.length, 'стимул в каждой клетке').toBe(2);
+        offsets.forEach((t, i) => {
+            expect(t, `случайное положение стимула в клетке ${i + 1}`).toMatch(/^translate\(-?[\d.]+px, -?[\d.]+px\)$/);
+        });
         await expect(page.locator('#cmp-answer-yes'), 'кнопка «Да» на оверлее').toBeVisible();
         await expect(page.locator('#cmp-answer-no'), 'кнопка «Нет» на оверлее').toBeVisible();
         expect(

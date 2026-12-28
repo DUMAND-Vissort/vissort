@@ -773,6 +773,9 @@ function loadGraph(file) {
                     if (node.seriesCount === undefined) node.seriesCount = 5;
                     if (node.seriesSize === undefined) node.seriesSize = 6;
                     if (node.seriesThreshold === undefined) node.seriesThreshold = 4;
+                    if (node.stimDistance === undefined) node.stimDistance = generalDistance || 1;
+                    if (node.stimPPI === undefined) node.stimPPI = screenPPI || 96;
+                    if (node.singleRandomPos === undefined) node.singleRandomPos = false;
 
                     if (node.delay1 === undefined) node.delay1 = 1000;
                     if (node.duration === undefined) node.duration = 2000;

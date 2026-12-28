@@ -574,6 +574,11 @@
         html += `<label>Столбцов (X)</label><input type="number" id="inp-cmp-gx" value="${node.gridX || 3}" min="2" max="6">`;
         html += `<label>Строк (Y)</label><input type="number" id="inp-cmp-gy" value="${node.gridY || 3}" min="1" max="6">`;
         html += '<div id="insp-cmp-grid" class="cmp-grid-preview"></div></div>';
+        html += '<div class="panel-section" style="background:#101a10;border-color:#00aa55;">';
+        html += '<h3 style="color:#00ff88;border-color:#00aa55;">👁️ Дистанция и положение</h3>';
+        html += `<label>Дистанция (м)</label><input type="number" id="inp-cmp-dist" value="${(node.stimDistance || 1).toFixed(1)}" min="0.1" max="20" step="0.1">`;
+        html += `<label><input type="checkbox" id="inp-cmp-random-pos" ${node.singleRandomPos ? 'checked' : ''}> 🎲 Случайное положение стимула</label>`;
+        html += '</div>';
         html += '<div class="panel-section" style="background:#1a1a0a;border-color:#eab308;">';
         html += '<h3 style="color:#fde047;border-color:#eab308;">🎨 Параметры клеток</h3><div id="insp-cmp-cells"></div></div>';
         html += '<div class="panel-section" style="background:#1a1000;border-color:#f59e0b;">';
@@ -654,7 +659,14 @@
                 const sc = hexToRgb(div.querySelector('.cmp-sc').value);
                 const bc = hexToRgb(div.querySelector('.cmp-bg').value);
                 const d = parseInt(div.querySelector('.cmp-d').value) || 2000;
-                const dist = node.stimDistance || state.trainingNode?.params?.distanceMeters || state.generalDistance || 1;
+                // Дистанцию берём из поля инспектора (её могли только что поменять):
+                // от неё зависит размер стимула в клетке — acuityToSizePx(V, d, ppi).
+                const distInput = document.getElementById('inp-cmp-dist');
+                const typedDist = distInput ? parseFloat(distInput.value) : NaN;
+                const dist =
+                    Number.isFinite(typedDist) && typedDist > 0
+                        ? typedDist
+                        : node.stimDistance || state.trainingNode?.params?.distanceMeters || state.generalDistance || 1;
                 const ppi = node.stimPPI || state.screenPPI || 96;
                 res.push({
                     acuity: V, distance: dist, ppi, size: acuityToSizePx(V, dist, ppi),
@@ -823,6 +835,16 @@
         node.pairsCount = intIn('inp-cmp-pairs', node.pairsCount || 2, 1, 20);
         node.gridX = intIn('inp-cmp-gx', node.gridX || 3, 2, 6);
         node.gridY = intIn('inp-cmp-gy', node.gridY || 3, 1, 6);
+        // Дистанция (м) и «Случайное положение стимула» — до чтения клеток: размер
+        // стимула в клетке считается от дистанции (readCells → acuityToSizePx).
+        const distEl = v('inp-cmp-dist');
+        if (distEl) {
+            const typed = parseFloat(distEl.value);
+            node.stimDistance = Math.max(0.1, Math.min(20, Number.isFinite(typed) ? typed : node.stimDistance || 1));
+        }
+        node.stimPPI = state.screenPPI || node.stimPPI || 96;
+        const rndEl = v('inp-cmp-random-pos');
+        if (rndEl) node.singleRandomPos = rndEl.checked;
         node.seriesSize = intIn('inp-cmp-ss', node.seriesSize || 6, 1, 20);
         node.seriesThreshold = intIn('inp-cmp-st', node.seriesThreshold || 4, 1, 20);
         node.seriesCount = intIn('inp-cmp-sc', node.seriesCount || 10, 1, 50);

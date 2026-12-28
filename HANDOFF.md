@@ -63,6 +63,18 @@
 > Полный прогон: `npx playwright test` — **96 passed / 2 skipped** (98 тестов, 15 файлов; был один флак `reading.spec.js`
 > «старт открывает viewport чтения» — при перезапуске 5/5, см. грабли №18), `npm run lint` — 0 errors (224 warnings),
 > `npm run test:node` — 47. `READING` в плеере редактора по-прежнему не играет (бэклог П3).
+>
+> **Фикс 27.12.2026 (сравнение: дистанция и «Случайное положение стимула»):** жалоба владельца — у узла `COMPARE`
+> нельзя было задать дистанцию (размер стимула в клетках считался от жёстких 1 м) и не было случайного положения стимула.
+> В инспектор сравнения добавлена секция «👁️ Дистанция и положение»: `#inp-cmp-dist` → `node.stimDistance`,
+> `#inp-cmp-random-pos` → `node.singleRandomPos`; `readCells()` берёт дистанцию из поля, поэтому `Apply` пересчитывает
+> `cellParams[].size` (`acuityToSizePx(V, d, ppi)`). В плеере редактора (`app-player.js` → `cmpCell`) и у пациента
+> (`player-single.js` → `createCellElement`) при `singleRandomPos` стимул смещается внутри своей клетки на случайный
+> сдвиг с запасом `(клетка − рамка − стимул) / 2`; `defaultCellParams` пациента берёт дистанцию узла
+> (`gCurrentCompareNode.stimDistance`). Новые узлы и загрузка сценария получают `stimDistance`/`stimPPI`/`singleRandomPos`
+> по умолчанию (`app-editor.js`, `app-scenarios.js`). Тесты дописаны в существующие (Apply сравнения — дистанция,
+> пересчёт размера, случайное положение; ▶ направлений — `translate` у стимула в клетках): `tests/editor.spec.js`
+> 12 passed + 1 skip, полный `npx playwright test` — **96 passed / 2 skipped**, `npm run lint` — 0 errors (224 warnings).
 
 ---
 
@@ -270,6 +282,12 @@
   - Что сделано (`app-player.js`, только хост — движок не менялся): `programNodes` помечает узел `COMPARE` как `special: true`; хост ведёт раунды сам (блок `CMP`): `cmpStart` (состояние узла → `activeCells`/`cellParams`, «Задержка 1») → `cmpRound` (клетки `.grid-cell` в `#stim` через `cmpCell` — SVG ядра `getStimulusSVG`; таймер показа = `cellParams[0].duration` / `node.duration`) → ответ → `cmpProcessAnswer` → `cmpFinishSeries` (порог `seriesThreshold`/`getThreshold`, `seriesCount` серий, затем `engine.specialDone(...)` — движок идёт к следующему узлу графа). «Сравнить направления»: две случайные клетки, ответ — **кнопки «Да (одинаковые)» / «Нет (разные)»** на оверлее (`#my-compare-answers`, `#cmp-answer-yes` / `#cmp-answer-no`, стрелки скрыты) и клавиатура ← = Да, → = Нет (как у пациента). «Найти одинаковые»: `pairsCount` пар клеток с одинаковым направлением, клик по клетке — `VissortCore.flashCell` (`selected`/`found`/`wrong`), все пары найдены → шаг верный. Пауза снимает таймеры (`responsePhaseActive = false`), на «Продолжить» раунд запускается заново (как `player-graph.resume`); «Стоп»/«Выйти» — `clearCmpTimers()` в `teardown`, кнопки/оверлей убираются в `cleanupUi`. Окна `#my-player-info`/`#my-series-info` для узла сравнения рисуются из состояния хоста (`renderCompareInfo`/`renderCompareSeries`). Для тестов/отладки: `AppPlayer.getCompareState()`.
   - Тесты (`tests/editor.spec.js`, +4): «Режим «Сравнение» — admin.html» → ««💾 Применить» сохраняет настройки сравнения» (режим, пары, сетка, серии, тайминги с единицами; после Apply инспектор показывает сохранённое); «Воспроизведение сравнения — admin.html» → «▶ «Сравнить направления»…» (две клетки, кнопки Да/Нет видны, стрелки скрыты, два верных ответа → серия засчитана, движок ушёл на следующий узел «Стимул») и «▶ «Найти одинаковые»…» (4 клетки, клики по парам → «все пары найдены», серия засчитана); ««Применить» у узла «Чтение» — admin.html» (шрифт/жирность, острота, дистанция, фон `split`, 45 с → 45000 мс, автосохранение). На старом коде все четыре падают (проверено `git stash` правок `app-player.js` / `app-inspector.js`: «Применить» — 2 failed, воспроизведение — 2 failed по таймауту ожидания `getCompareState`).
   - Прогон: `editor` 12 passed + 1 skip; полный `npx playwright test` — **96 passed / 2 skipped** (98 тестов, 15 файлов), `npm run lint` — 0 errors (224 warnings), `npm run test:node` — 47. Открытым остался только `READING` в плеере редактора (▶ «Чтения» по-прежнему идёт как «Стимул» — бэклог П3).
+
+- **Сравнение: дистанция и «Случайное положение стимула» (27.12.2026)** — жалоба владельца: «сравнение. отсутствует случайное положение стимула. отсутствует задание значения дистанции».
+  - Что сделано (`app-inspector.js`): в инспектор узла `COMPARE` добавлена секция «👁️ Дистанция и положение» — `#inp-cmp-dist` (м, 0.1…20) и `#inp-cmp-random-pos`; `applyCompareInspectorChanges` пишет `node.stimDistance` / `node.stimPPI` / `node.singleRandomPos` до чтения клеток, `readCells()` берёт дистанцию из поля, поэтому `cellParams[].size` пересчитывается через `acuityToSizePx(V, d, ppi)` (раньше размер считался от `node.stimDistance || … || 1` и дистанцию задать было негде).
+  - Что сделано (воспроизведение): `cmpCell` (`app-player.js`, ▶ редактора) при `singleRandomPos` смещает SVG стимула внутри его клетки — сдвиг случаен в пределах `(клетка − рамка 3px − стимул) / 2`, как `AppUtils.randomCellOffset` у «Сетки положения»; у пациента то же в `player-single.js` → `createCellElement` (по `PS.gCurrentCompareNode.singleRandomPos`), `defaultCellParams()` берёт дистанцию узла (`stimDistance`) раньше `userScenario.params.distanceMeters`.
+  - Значения по умолчанию: `app-editor.js` (новый узел `COMPARE`: `stimDistance`, `stimPPI`, `singleRandomPos: false`), `app-scenarios.js` (загрузка сценария — те же поля, если их нет).
+  - Тесты (`tests/editor.spec.js`, дописаны в существующие): Apply сравнения — `stimDistance` 2.5, `singleRandomPos` true, `cellParams[0].size` совпадает с `acuityToSizePx(1.0, 2.5, ppi)`, инспектор показывает введённое; ▶ «Сравнить направления» — у стимула в обеих клетках `transform: translate(...)`. Прогон: `editor` 12 passed + 1 skip, полный `npx playwright test` — **96 passed / 2 skipped**, `npm run lint` — 0 errors (224 warnings), `npm run test:node` — 47.
 
 ### 13. Не менялось, работает как раньше
 - Граф (`app-editor.js`): узлы, связи, ветвление по `outcome`, автоимена, уникальность имён.
