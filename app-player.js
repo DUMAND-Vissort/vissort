@@ -400,9 +400,11 @@
                 return;
             }
             if (type === 'special-node') {
-                // Особый узел играет хост: сравнение — раундами (CMP выше).
+                // Особый узел играет хост: сравнение — раундами (CMP выше),
+                // чтение — текстом книги в #reading-viewport (READ).
                 const sn = rawById.get(String(payload.nodeId)) || null;
                 if (sn && sn.nodeType === 'COMPARE') cmpStart(sn);
+                else if (sn && sn.nodeType === 'READING') readStart(sn);
                 else if (engine) engine.specialDone(null);
                 return;
             }
@@ -447,6 +449,10 @@
             clearCmpTimers();
             CMP.responsePhaseActive = false;
             cmpShowAnswerButtons(false);
+            // Чтение ведёт хост: таймер показа снимаем, текст прячем (после
+            // «Продолжить» узел играется заново — как в player-graph.resume).
+            clearReadTimers();
+            if (READ.node) readHideDom();
             hideStimulus();
             setRunningUi(true, true);
             return true;
@@ -457,6 +463,12 @@
             // player-graph.resume: playGraphCompareRound).
             if (CMP.node) {
                 cmpRound(CMP.node);
+                setRunningUi(true, false);
+                return true;
+            }
+            // То же для чтения: узел играется заново целиком (как playGraphReading).
+            if (READ.node) {
+                readStart(READ.node);
                 setRunningUi(true, false);
                 return true;
             }
@@ -871,6 +883,134 @@
             );
         }
 
+        // ==================== ЧТЕНИЕ (узел READING) ====================
+        // ▶ редактора не воспроизводил «Чтение» вовсе: движок знает только «Стимул»,
+        // а чтение — особый узел (как в плеере пациента, player-graph.playGraphReading):
+        // хост показывает текст книги в #reading-viewport, движок ждёт specialDone().
+        // Вид берётся из тех же полей узла, что у плеера пациента: шрифт/жирность
+        // (applyReadingFontForNode), размер по остроте и дистанции (acuityToFontSizePx),
+        // цвет текста и фон — готовой функцией редактора applyReadingBackground
+        // (сплошной / две половины / градиент / динамический, с индикатором ЖС).
+        // Листание и «Пауза» — кнопки #reading-toolbar: их обработчики уже висят в
+        // app.js на общем состоянии (readingPage/readingTotalPages/readingPaused).
+        const READ = { node: null, timers: [], timerId: null, guard: false };
+
+        function readTimer(fn, ms) {
+            const id = setTimeout(() => {
+                const i = READ.timers.indexOf(id);
+                if (i !== -1) READ.timers.splice(i, 1);
+                fn();
+            }, ms);
+            READ.timers.push(id);
+            return id;
+        }
+        function clearReadTimers() {
+            READ.timers.forEach((t) => clearTimeout(t));
+            READ.timers = [];
+            READ.timerId = null;
+        }
+        // Текст книги узла: своя книга, иначе первая загруженная (как в плеере пациента).
+        function readText(node) {
+            const books = global._books || {};
+            let bid = node.bookId;
+            if (!bid) {
+                const keys = Object.keys(books);
+                if (keys.length) bid = keys[0];
+            }
+            const bk = bid ? books[bid] : null;
+            return (bk && bk.text) || node.bookText || 'Текст не задан.';
+        }
+
+        function readHideDom() {
+            const vp = document.getElementById('reading-viewport');
+            const cnt = document.getElementById('reading-content');
+            const tb = document.getElementById('reading-toolbar');
+            if (global.stopDynamicReadingBackground) global.stopDynamicReadingBackground();
+            if (vp) {
+                vp.style.display = 'none';
+                vp.scrollLeft = 0;
+            }
+            if (cnt) {
+                cnt.innerHTML = '';
+                cnt.style.opacity = '1';
+            }
+            if (tb) tb.style.display = 'none';
+            const physio = document.getElementById('physio-indicator');
+            if (physio) physio.style.display = 'none';
+        }
+
+        // Текст прочитан (время показа узла вышло или остановлен ▶): идём дальше по графу.
+        function readFinish() {
+            if (READ.guard) return;
+            READ.guard = true;
+            clearReadTimers();
+            readHideDom();
+            READ.node = null;
+            if (myArrows && !CMP.node) myArrows.style.display = 'flex';
+            console.log('[app-player] Чтение завершено');
+            if (engine) engine.specialDone('done');
+        }
+
+        function readStart(node) {
+            if (!node) {
+                if (engine) engine.specialDone(null);
+                return;
+            }
+            const VC = global.VissortCore || {};
+            const vp = document.getElementById('reading-viewport');
+            const cnt = document.getElementById('reading-content');
+            const tb = document.getElementById('reading-toolbar');
+            clearReadTimers();
+            READ.node = node;
+            READ.guard = false;
+            // Стимул и ответы в чтении не нужны — как в плеере пациента: #stim скрыт,
+            // границы рабочего поля убраны (чтение занимает весь оверлей).
+            hideStimulus();
+            if (myArrows) myArrows.style.display = 'none';
+            if (cmpAnswers) cmpAnswers.style.display = 'none';
+            if (VC.hideFieldBorder) VC.hideFieldBorder(stimDisplay, stim);
+            if (!vp || !cnt) {
+                console.warn('[app-player] Нет #reading-viewport/#reading-content — чтение пропущено');
+                readFinish();
+                return;
+            }
+            const esc = VC.escapeHtml || ((s) => String(s));
+            const pars = readText(node)
+                .split(/\n+/)
+                .map((s) => s.trim())
+                .filter((s) => s.length > 0);
+            cnt.innerHTML = pars.map((s) => `<p>${esc(s)}</p>`).join('');
+            const tc = node.readingTextColor;
+            cnt.style.color = tc ? `rgb(${tc.r},${tc.g},${tc.b})` : '#000';
+            cnt.style.opacity = '1';
+            if (global.applyReadingFontForNode) global.applyReadingFontForNode(node);
+            const dist = node.readingDistance || 1;
+            const ppi = node.readingPPI || (global.AppState && global.AppState.screenPPI) || 96;
+            cnt.style.fontSize =
+                (VC.acuityToFontSizePx ? VC.acuityToFontSizePx(node.readingAcuity || 1.0, dist, ppi) : 16) + 'px';
+            const params =
+                (global.nodeToReadingParams && global.nodeToReadingParams(node)) ||
+                (global.AppEditor && global.AppEditor.nodeToReadingParams
+                    ? global.AppEditor.nodeToReadingParams(node)
+                    : null);
+            if (params && global.applyReadingBackground) global.applyReadingBackground(params);
+            vp.style.display = 'block';
+            vp.scrollLeft = 0;
+            global.readingPaused = false;
+            const ppBtn = document.getElementById('reading-play-pause');
+            if (ppBtn) ppBtn.textContent = '\u23F8 Пауза';
+            if (tb) tb.style.display = 'flex';
+            if (global.setupReadingColumns) global.setupReadingColumns();
+            // Разбивка на страницы — после раскладки текста (как в app.js).
+            readTimer(() => {
+                if (global.scrollReadingToPage) global.scrollReadingToPage(0);
+            }, 80);
+            // «Время показа» узла; 0 — как у плеера пациента: чтение до 60 с.
+            const dur = node.duration > 0 ? node.duration : 60000;
+            console.log(`[app-player] Чтение: узел ${node.id}, ${dur} мс`);
+            READ.timerId = readTimer(readFinish, dur);
+        }
+
         // Тайминги шага. У узла «Стимул» их задаёт только кадр ЖС (frame.lifecycle,
         // секунды) — см. frameTimingMs; берём их и при выключенной «Динамике»,
         // иначе статический узел играл по node.duration/delay1/delay2
@@ -887,10 +1027,10 @@
                 // как плеер пациента (seriesCount → seriesTotal). Иначе ▶ играл бы
                 // одну серию, а поле «Серий всего» ни на что не влияло.
                 { seriesTotal: Math.max(1, parseInt(n.seriesCount, 10) || 1) },
-                // Узел «Сравнение» играет хост (см. CMP выше): движок только
-                // сообщает 'special-node' и ждёт specialDone(). Без этого ▶
-                // пытался играть сравнение как «Стимул» — пустой экран.
-                { special: n.nodeType === 'COMPARE' },
+                // Узлы «Сравнение» и «Чтение» играет хост (см. CMP и READ):
+                // движок только сообщает 'special-node' и ждёт specialDone().
+                // Без этого ▶ пытался играть их как «Стимул» — пустой экран.
+                { special: n.nodeType === 'COMPARE' || n.nodeType === 'READING' },
                 frameTimingMs(n) || {
                     durationMs: showWindowMs(n),
                     responseMs: 0,
@@ -1177,6 +1317,25 @@
         // Один слушатель на запуск (в v10 он добавлялся на каждый шаг и снимался
         // только по таймауту — после ответа оставался висеть).
         function onKeyDown(e) {
+            // Чтение: ← / → листают страницы, пробел скрывает/показывает текст —
+            // те же клавиши и те же функции, что у отдельного просмотра чтения.
+            if (READ.node) {
+                if (e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    if (global.prevReadingPage) global.prevReadingPage();
+                    return;
+                }
+                if (e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    if (global.nextReadingPage) global.nextReadingPage();
+                    return;
+                }
+                if (e.key === ' ') {
+                    e.preventDefault();
+                    if (global.toggleReadingPause) global.toggleReadingPause();
+                    return;
+                }
+            }
             // Сравнение направлений: ← = «Да» (одинаковые), → = «Нет» (разные) —
             // та же раскладка, что в плеере пациента (player-runtime keydown).
             if (CMP.node && CMP.node.compareMode !== 'find_same') {
@@ -1203,6 +1362,11 @@
             CMP.findSame = null;
             CMP.responsePhaseActive = false;
             if (cmpAnswers) cmpAnswers.style.display = 'none';
+            // Чтение ведёт хост: таймер показа снимаем, текст и фон убираем.
+            clearReadTimers();
+            READ.node = null;
+            READ.guard = true;
+            readHideDom();
             lastStimulus = null;
             document.removeEventListener('keydown', onKeyDown);
             if (stim) stim.style.filter = 'none';
@@ -1319,7 +1483,23 @@
                           answer: CMP.answer,
                           cells: stim ? stim.querySelectorAll('.grid-cell').length : 0
                       }
-                    : null
+                    : null,
+            // Состояние узла «Чтение» (для отладки и тестов): текст показывает хост,
+            // в getState() движка его нет.
+            reading: () => {
+                const vp = document.getElementById('reading-viewport');
+                const cnt = document.getElementById('reading-content');
+                if (!READ.node || !vp || !cnt) return null;
+                return {
+                    nodeId: READ.node.id,
+                    visible: vp.style.display !== 'none',
+                    paragraphs: cnt.querySelectorAll('p').length,
+                    fontSize: cnt.style.fontSize,
+                    color: cnt.style.color,
+                    background: vp.style.background,
+                    paused: !!global.readingPaused
+                };
+            }
         };
         setRunningUi(true, false);
         engine.start();
@@ -1334,7 +1514,8 @@
         isRunning: () => !!active,
         isPaused: () => !!active && active.isPaused(),
         getState: () => (active ? active.engine.getState() : null),
-        getCompareState: () => (active && active.compare ? active.compare() : null)
+        getCompareState: () => (active && active.compare ? active.compare() : null),
+        getReadingState: () => (active && active.reading ? active.reading() : null)
     };
     console.log('[AppPlayer] loaded (v12 — хост над PlayerEngine + ⏸/⏹)');
 })(window);

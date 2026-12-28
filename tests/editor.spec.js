@@ -831,6 +831,109 @@ test.describe('«Применить» у узла «Чтение» — admin.htm
     });
 });
 
+// Узел «Чтение» в ▶: до этого он игрался как «Стимул» (пустой экран) — движок знает
+// только «Стимул», а чтение играет хост (READ в app-player.js), как в плеере пациента.
+test.describe('Воспроизведение чтения — admin.html', () => {
+    test.beforeEach(async ({ page }) => {
+        await mockAdminLogin(page);
+        await page.goto('/admin.html');
+        await page.waitForSelector('#main-layout', { state: 'visible', timeout: 20000 });
+    });
+
+    test('▶ «Чтение»: текст книги с настройками узла, затем переход к стимулу', async ({ page }) => {
+        const errors = [];
+        const logs = [];
+        page.on('console', (m) => logs.push(m.text() || ''));
+        page.on('pageerror', (e) => errors.push(String(e)));
+
+        const ids = await page.evaluate(() => {
+            const st = window.AppState;
+            st.nodes.length = 0;
+            st.connections.length = 0;
+            window._books = window._books || {};
+            window._books['test-book'] = {
+                name: 'test.txt',
+                text: 'Первый абзац книги.\nВторой абзац книги.'
+            };
+            window.AppEditor.createNewNode('READING', 100, 100);
+            window.AppEditor.createNewNode('STIMULUS', 420, 100);
+            const [rd, stim] = st.nodes;
+            rd.isStart = true;
+            rd.bookId = 'test-book';
+            rd.bookName = 'test.txt';
+            rd.readingFontFamily = 'Arial';
+            rd.readingFontWeight = 'bold';
+            rd.readingAcuity = 0.5;
+            rd.readingDistance = 2;
+            rd.readingTextColor = { r: 10, g: 20, b: 30 };
+            rd.readingBgMode = 'solid';
+            rd.readingBgColor = { r: 5, g: 6, b: 7 };
+            rd.duration = 900;
+            stim.duration = 400;
+            stim.seriesSize = 1;
+            stim.seriesCount = 1;
+            stim.delay1 = 30;
+            stim.delay2 = 30;
+            st.connections.push({ fromId: rd.id, toId: stim.id, isLoop: false, outcome: null });
+            window.AppEditor.requestRenderGraph();
+            return { rdId: rd.id, stimId: stim.id, ppi: rd.readingPPI || 96 };
+        });
+        await page.waitForTimeout(300);
+        await page.click('#btn-player');
+
+        await page.waitForFunction(
+            () => {
+                const s = window.AppPlayer?.getReadingState?.();
+                return s && s.visible && s.paragraphs === 2;
+            },
+            { timeout: 10000 }
+        );
+        const read = await page.evaluate(() => {
+            const cnt = document.getElementById('reading-content');
+            return {
+                text: cnt.textContent,
+                font: cnt.style.fontFamily,
+                weight: cnt.style.fontWeight,
+                fontSize: cnt.style.fontSize,
+                color: cnt.style.color.replace(/\s+/g, ''),
+                bg: document.getElementById('reading-viewport').style.background.replace(/\s+/g, ''),
+                toolbar: document.getElementById('reading-toolbar').style.display,
+                stimEmpty: (document.getElementById('stim').innerHTML || '') === '',
+                arrows: document.getElementById('my-response-arrows')?.style.display
+            };
+        });
+        expect(read.text, 'текст книги из node.bookId').toContain('Первый абзац книги.');
+        expect(read.font).toContain('Arial');
+        expect(read.weight).toBe('bold');
+        expect(
+            read.fontSize,
+            'размер по остроте и дистанции узла'
+        ).toBe(
+            await page.evaluate(
+                ([acuity, dist, ppi]) => window.VissortCore.acuityToFontSizePx(acuity, dist, ppi) + 'px',
+                [0.5, 2, ids.ppi]
+            )
+        );
+        expect(read.color, 'цвет текста узла').toBe('rgb(10,20,30)');
+        expect(read.bg, 'фон узла').toBe('rgb(5,6,7)');
+        expect(read.toolbar, 'панель листания видна').toBe('flex');
+        expect(read.stimEmpty, 'стимул в чтении не рисуется').toBe(true);
+        expect(read.arrows, 'стрелки направлений скрыты').toBe('none');
+
+        // Время показа вышло — чтение закрылось и ▶ пошёл по связи к «Стимулу».
+        await page.waitForFunction((sid) => window.AppPlayer.getState()?.nodeId === sid, ids.stimId, {
+            timeout: 10000
+        });
+        expect(
+            await page.evaluate(() => document.getElementById('reading-viewport').style.display),
+            'текст убран после чтения'
+        ).toBe('none');
+        expect(logs.some((l) => l.includes('[app-player] Чтение завершено')), 'чтение завершено').toBe(true);
+        expect(errors, 'без исключений на странице').toEqual([]);
+        await page.click('#btn-stop-player');
+    });
+});
+
 // Границы рабочего поля (запрос владельца 27.12.2026): в режимах «Определение» (узел
 // «Стимул») и «Сравнение» рисуется квадрат со стороной «высота зоны стимула минус блок
 // ответов» (стрелки направления или «Да / Нет»); чек-блок «🖼 Показывать границы
