@@ -675,6 +675,7 @@ function loadGraph(file) {
                     if (node.seriesThreshold === undefined) node.seriesThreshold = 4;
                     if (node.adaptiveAcuity === undefined) node.adaptiveAcuity = true; // серий всего
                     if (node.singleRandomPos === undefined) node.singleRandomPos = false;
+                    if (node.showFieldBorder === undefined) node.showFieldBorder = true;
                     if (node.singleGridEnabled === undefined) node.singleGridEnabled = false;
                     if (node.singleGridX === undefined) node.singleGridX = 3;
                     if (node.singleGridY === undefined) node.singleGridY = 3;
@@ -776,6 +777,7 @@ function loadGraph(file) {
                     if (node.stimDistance === undefined) node.stimDistance = generalDistance || 1;
                     if (node.stimPPI === undefined) node.stimPPI = screenPPI || 96;
                     if (node.singleRandomPos === undefined) node.singleRandomPos = false;
+                    if (node.showFieldBorder === undefined) node.showFieldBorder = true;
 
                     if (node.delay1 === undefined) node.delay1 = 1000;
                     if (node.duration === undefined) node.duration = 2000;

@@ -108,6 +108,8 @@
         PS.isPaused = false;
         PS.responsePhaseActive = false;
         _callbacks.hideStimulus();
+        // Границы рабочего поля стимула (если были) — вместе со стимулом.
+        if (global.PlayerSingle && global.PlayerSingle.updateFieldBorder) global.PlayerSingle.updateFieldBorder(null);
         var rb = _el('response-buttons');
         if (rb) rb.style.display = 'none';
         if (global.PlayerReadingMode && global.PlayerReadingMode.hideDOM) global.PlayerReadingMode.hideDOM();

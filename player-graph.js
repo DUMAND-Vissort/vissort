@@ -49,7 +49,8 @@
         startSingleBgAnimation: function () {},
         startCircleAnimation: function () {},
         startBlinkAnimation: function () {},
-        scheduleVoiceCountdown: function () {}
+        scheduleVoiceCountdown: function () {},
+        updateFieldBorder: function () {}
     };
 
     function setCallbacks(cb) {
@@ -347,6 +348,9 @@
         document.querySelectorAll('.btn-resp[data-answer]').forEach(function (b) { b.style.display = 'none'; });
         var rb = _el('response-buttons');
         if (rb) rb.style.display = 'flex';
+        // Границы рабочего поля «Определения» — после показа блока стрелок: от его
+        // высоты зависит сторона квадрата.
+        _callbacks.updateFieldBorder(node);
         // Озвучку «Смотри» даёт движок (host.voice) — второй раз не говорим.
         _callbacks.scheduleVoiceCountdown(showDurationMs(node));
     }
@@ -917,6 +921,8 @@
             // Серии узла отработаны — движок идёт дальше по очереди.
             PS.gCurrentCompareNode = null;
             PS.responsePhaseActive = false;
+            // Следующий узел нарисует свои границы сам (или это чтение/конец графа).
+            _callbacks.updateFieldBorder(null);
             if (engine) engine.specialDone(ok ? 'correct' : 'wrong');
             return;
         }
@@ -934,6 +940,8 @@
         if (!PS.playerRunning || PS.isPaused) return;
         PS.gCurrentNodeId = node.id;
         PS._readingFinishGuard = false;
+        // Чтение — своя зона (текст), границы рабочего поля стимула убираем.
+        _callbacks.updateFieldBorder(null);
         // Повторный запуск (resume после паузы): прошлый таймер чтения снимаем.
         if (PS._readingTimerId) {
             clearTimeout(PS._readingTimerId);

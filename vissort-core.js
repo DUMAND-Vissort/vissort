@@ -470,6 +470,75 @@
         }
     }
 
+    // ==================== ГРАНИЦЫ РАБОЧЕГО ПОЛЯ ====================
+    // Режимы «Определение» (узел «Стимул») и «Сравнение»: рабочее поле — квадрат,
+    // вписанный в зону стимула. Сторона = высота зоны минус высота блока ответов
+    // (стрелки направления или «Да / Нет»): квадрат центрируется по горизонтали и
+    // занимает полосу над блоком ответов. Элемент живёт в контейнере зоны
+    // (#stim-display), а не в #stim: #stim плееры чистят на каждом шаге.
+    // Клики пропускает (pointer-events: none), включается узлом (`showFieldBorder`).
+    const FIELD_BORDER_ID = 'field-border';
+
+    // Сколько высоты зоны занимает блок ответов (его высота + отступ от низа зоны).
+    // Пока блок скрыт (display: none), rect нулевой — берём последний замер, иначе
+    // границы «прыгали» бы на всю зону до показа ответов.
+    function fieldBorderReserve(container, block) {
+        if (!block) return 0;
+        const cr = container.getBoundingClientRect ? container.getBoundingClientRect() : null;
+        const br = block.getBoundingClientRect ? block.getBoundingClientRect() : null;
+        if (!cr || !br || cr.height <= 0 || br.height <= 0) return block._fbReserve || 0;
+        const reserve = Math.round(cr.bottom - br.top);
+        if (reserve <= 0) return 0;
+        block._fbReserve = Math.min(Math.round(cr.height), reserve);
+        return block._fbReserve;
+    }
+
+    function updateFieldBorder(container, block, visible) {
+        if (!container) return null;
+        let el = container.querySelector('#' + FIELD_BORDER_ID);
+        if (!visible) {
+            if (el) el.style.display = 'none';
+            return el;
+        }
+        if (!el) {
+            el = document.createElement('div');
+            el.id = FIELD_BORDER_ID;
+            el.className = FIELD_BORDER_ID;
+            el.style.cssText =
+                'position:absolute;box-sizing:border-box;pointer-events:none;z-index:4;' +
+                'border:2px solid rgba(255,255,255,0.35);';
+            container.appendChild(el);
+        }
+        el._fbBlock = block || null;
+        const w = container.clientWidth || 0;
+        const h = container.clientHeight || 0;
+        if (w <= 0 || h <= 0) return el; // зона ещё не разложена
+        const side = Math.max(0, h - fieldBorderReserve(container, block));
+        el.style.display = 'block';
+        el.style.width = side + 'px';
+        el.style.height = side + 'px';
+        el.style.left = Math.round((w - side) / 2) + 'px';
+        el.style.top = '0px';
+        return el;
+    }
+
+    function hideFieldBorder(container) {
+        const el = container && container.querySelector ? container.querySelector('#' + FIELD_BORDER_ID) : null;
+        if (el) el.style.display = 'none';
+    }
+
+    // Пересчёт при смене размера окна (поворот экрана, F11, панели браузера).
+    if (typeof global.addEventListener === 'function') {
+        global.addEventListener('resize', function () {
+            const list = document.querySelectorAll('#' + FIELD_BORDER_ID);
+            for (let i = 0; i < list.length; i++) {
+                const el = list[i];
+                if (el.style.display === 'none' || !el.parentElement) continue;
+                updateFieldBorder(el.parentElement, el._fbBlock, true);
+            }
+        });
+    }
+
     // ==================== OKLCH + colorTable ====================
     function rgbToLinear(c) { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
     function linearToRgb(c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
@@ -791,7 +860,10 @@
         randomDirection: randomDirection,
         hashCode: hashCode,
         sha1: sha1,
-        flashCell: flashCell
+        flashCell: flashCell,
+        // границы рабочего поля «Определение» / «Сравнение»
+        updateFieldBorder: updateFieldBorder,
+        hideFieldBorder: hideFieldBorder
     };
 
     VLog.log('[VissortCore] installed. Functions:', Object.keys(global.VissortCore).length);

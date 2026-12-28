@@ -75,6 +75,23 @@
 > по умолчанию (`app-editor.js`, `app-scenarios.js`). Тесты дописаны в существующие (Apply сравнения — дистанция,
 > пересчёт размера, случайное положение; ▶ направлений — `translate` у стимула в клетках): `tests/editor.spec.js`
 > 12 passed + 1 skip, полный `npx playwright test` — **96 passed / 2 skipped**, `npm run lint` — 0 errors (224 warnings).
+>
+> **Фикс 27.12.2026 (границы рабочего поля «Определение» и «Сравнение»):** запрос владельца — «для режимов определение
+> и сравнение надо создать границы рабочего поля… квадрат со стороной равной высоте без высоты блока стрелок, сделай
+> чек-блок включения-отключения видимости». В `vissort-core.js` добавлены `updateFieldBorder(container, block, visible)` /
+> `hideFieldBorder(container)`: в зону стимула (`#stim-display`) кладётся `#field-border` — квадрат со стороной
+> «высота зоны минус блок ответов» (высота блока + его отступ от низа зоны, у редактора и пациента это 64 + 30 = 94 px),
+> по центру зоны по горизонтали, `pointer-events: none`, пересчёт на `resize` (запас запоминается на блоке — пока ответы
+> скрыты, границы не «прыгают»). В инспекторе появился чек-блок «🖼 Показывать границы рабочего поля»
+> (`#inp-field-border` → `node.showFieldBorder`, по умолчанию `true`) — секция «🖼 Рабочее поле» у «Стимула» и строка в
+> секции «👁️ Дистанция и положение» у «Сравнения». Рисуют: ▶ редактора (`app-player.js` → `syncFieldBorder` в
+> `renderVisual` и `cmpRound`) и плеер пациента (`player-single.js` → `updateFieldBorder` в `showNextStimulus` /
+> `showDirectionComparison` / `showFindSameComparisonInternal`, `_callbacks.updateFieldBorder` в `player-graph.js`:
+> «Стимул» после показа стрелок, чтение и конец серии сравнения — скрытие, `player-session.stopPlayer` — скрытие).
+> Тесты: `tests/editor.spec.js` (Apply — чек-блок выключается и сохраняется; ▶ направлений — квадрат «высота зоны минус
+> блок «Да / Нет»»; новый ▶ «Определение» — квадрат, прижатый к верху зоны, и скрытие выключенным чек-блоком),
+> `tests/player.spec.js` (границы у пациента в плоском «Определении»). Полный прогон: `npx playwright test` —
+> **97 passed / 2 skipped** (99 тестов, 15 файлов), `npm run lint` — 0 errors (224 warnings), `npm run test:node` — 47.
 
 ---
 
@@ -288,6 +305,13 @@
   - Что сделано (воспроизведение): `cmpCell` (`app-player.js`, ▶ редактора) при `singleRandomPos` смещает SVG стимула внутри его клетки — сдвиг случаен в пределах `(клетка − рамка 3px − стимул) / 2`, как `AppUtils.randomCellOffset` у «Сетки положения»; у пациента то же в `player-single.js` → `createCellElement` (по `PS.gCurrentCompareNode.singleRandomPos`), `defaultCellParams()` берёт дистанцию узла (`stimDistance`) раньше `userScenario.params.distanceMeters`.
   - Значения по умолчанию: `app-editor.js` (новый узел `COMPARE`: `stimDistance`, `stimPPI`, `singleRandomPos: false`), `app-scenarios.js` (загрузка сценария — те же поля, если их нет).
   - Тесты (`tests/editor.spec.js`, дописаны в существующие): Apply сравнения — `stimDistance` 2.5, `singleRandomPos` true, `cellParams[0].size` совпадает с `acuityToSizePx(1.0, 2.5, ppi)`, инспектор показывает введённое; ▶ «Сравнить направления» — у стимула в обеих клетках `transform: translate(...)`. Прогон: `editor` 12 passed + 1 skip, полный `npx playwright test` — **96 passed / 2 skipped**, `npm run lint` — 0 errors (224 warnings), `npm run test:node` — 47.
+
+- **Границы рабочего поля «Определение» / «Сравнение» (27.12.2026)** — запрос владельца: «для режимов определение и сравнение надо создать границы рабочего поля. пусть это будет квадрат со стороной равной высоте без высоты блока стрелок. сделай чек-блок включения - отключения видимости этих границ».
+  - Ядро (`vissort-core.js`): `updateFieldBorder(container, block, visible)` рисует в контейнере зоны стимула (`#stim-display`) элемент `#field-border` — квадрат со стороной «высота зоны минус блок ответов»: `side = container.clientHeight − (низ зоны − верх блока ответов)`, т. е. высота блока (64 px) + его отступ от низа зоны (30 px у `#response-buttons` пациента и `#my-response-arrows` / `#my-compare-answers` редактора). Квадрат по центру зоны по горизонтали, прижат к верху (`top: 0`), `pointer-events: none` (клики по клеткам «Найти одинаковые» проходят), `box-sizing: border-box`, рамка `2px rgba(255,255,255,.35)`. Запас запоминается на блоке ответов (`block._fbReserve`): пока блок скрыт (`display: none`, rect нулевой), берётся последний замер — границы не «прыгают» на всю зону. `hideFieldBorder(container)` — скрыть; `window.resize` пересчитывает видимые рамки. Экспорт: `VissortCore.updateFieldBorder` / `VissortCore.hideFieldBorder`.
+  - Инспектор (`app-inspector.js`): чек-блок «🖼 Показывать границы рабочего поля» (`#inp-field-border`) — новая секция «🖼 Рабочее поле» у узла «Стимул» и строка в секции «👁️ Дистанция и положение» у «Сравнения»; `applyStimulusInspectorChanges` / `applyCompareInspectorChanges` пишут `node.showFieldBorder` (по умолчанию `true`: `showFieldBorder !== false`). Значения по умолчанию для новых узлов и загрузки сценария — `app-editor.js`, `app-scenarios.js` (`showFieldBorder: true`).
+  - ▶ редактора (`app-player.js`): `syncFieldBorder(node)` в `renderVisual` (узлы «Стимул»/«Динамика») и в `cmpRound` после `cmpShowAnswerButtons` (у сравнения блок ответов — «Да / Нет»); скрытие — в `cmpFinishSeries` (серии узла отработаны) и в `cleanupUi`.
+  - Пациент (`player-single.js`, `player-graph.js`, `player-runtime.js`, `player-session.js`): `PlayerSingle.updateFieldBorder(node)` — зовётся в `showNextStimulus` (плоский сценарий, параметры без `showFieldBorder` → включено), `showDirectionComparison`, `showFindSameComparisonInternal`; в графе — `_callbacks.updateFieldBorder` (по умолчанию пустая): «Стимул» после показа стрелок (`hostShow`), чтение (`playGraphReading`) и конец серии сравнения (`finishGraphCompareSeries`) — скрытие; `stopPlayer` тоже скрывает.
+  - Тесты: `tests/editor.spec.js` — Apply сравнения (чек-блок по умолчанию включён, выключается и сохраняется в `node.showFieldBorder`, инспектор показывает `false`), ▶ «Сравнить направления» (рамка — квадрат, сторона = высота зоны минус блок «Да / Нет», по центру), новый тест «Границы рабочего поля — admin.html» → «▶ «Определение»: квадрат «высота зоны минус блок стрелок», чек-блок скрывает границы»; `tests/player.spec.js` — «кнопка Старт активирует плеер и появляется стимул» дополнен проверкой рамки у пациента. Прогон: `npx playwright test` — **97 passed / 2 skipped** (99 тестов, 15 файлов), `npm run lint` — 0 errors (224 warnings), `npm run test:node` — 47.
 
 ### 13. Не менялось, работает как раньше
 - Граф (`app-editor.js`): узлы, связи, ветвление по `outcome`, автоимена, уникальность имён.

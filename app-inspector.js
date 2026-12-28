@@ -367,6 +367,15 @@
         html += `<label><input type="checkbox" id="inp-random-pos" ${node.singleRandomPos ? 'checked' : ''}> Случайное положение стимула</label>`;
         html += '</div>';
 
+        // --- РАБОЧЕЕ ПОЛЕ ---
+        // Границы рабочего поля режима «Определение»: квадрат со стороной «высота
+        // зоны стимула минус блок стрелок». Рисуют плееры (VissortCore.updateFieldBorder)
+        // по узлу: ▶ редактора и плеер пациента.
+        html += '<div class="panel-section" style="background:#0a1a20;border-color:#0ea5e9;">';
+        html += '<h3 style="color:#38bdf8;border-color:#0ea5e9;">🖼 Рабочее поле</h3>';
+        html += `<label><input type="checkbox" id="inp-field-border" ${node.showFieldBorder !== false ? 'checked' : ''}> Показывать границы рабочего поля</label>`;
+        html += '</div>';
+
         // --- СЦЕНАРИЙ ---
         html += '<div class="panel-section" style="background:#0a1a10;border-color:#22c55e;">';
         html += '<h3 style="color:#4ade80;border-color:#22c55e;">📈 Сценарий</h3>';
@@ -578,6 +587,9 @@
         html += '<h3 style="color:#00ff88;border-color:#00aa55;">👁️ Дистанция и положение</h3>';
         html += `<label>Дистанция (м)</label><input type="number" id="inp-cmp-dist" value="${(node.stimDistance || 1).toFixed(1)}" min="0.1" max="20" step="0.1">`;
         html += `<label><input type="checkbox" id="inp-cmp-random-pos" ${node.singleRandomPos ? 'checked' : ''}> 🎲 Случайное положение стимула</label>`;
+        // Границы рабочего поля «Сравнения»: квадрат «высота зоны минус блок ответов
+        // («Да / Нет» или стрелки)» — рисуют плееры (VissortCore.updateFieldBorder).
+        html += `<label><input type="checkbox" id="inp-field-border" ${node.showFieldBorder !== false ? 'checked' : ''}> 🖼 Показывать границы рабочего поля</label>`;
         html += '</div>';
         html += '<div class="panel-section" style="background:#1a1a0a;border-color:#eab308;">';
         html += '<h3 style="color:#fde047;border-color:#eab308;">🎨 Параметры клеток</h3><div id="insp-cmp-cells"></div></div>';
@@ -845,6 +857,8 @@
         node.stimPPI = state.screenPPI || node.stimPPI || 96;
         const rndEl = v('inp-cmp-random-pos');
         if (rndEl) node.singleRandomPos = rndEl.checked;
+        const fbEl = v('inp-field-border');
+        if (fbEl) node.showFieldBorder = fbEl.checked;
         node.seriesSize = intIn('inp-cmp-ss', node.seriesSize || 6, 1, 20);
         node.seriesThreshold = intIn('inp-cmp-st', node.seriesThreshold || 4, 1, 20);
         node.seriesCount = intIn('inp-cmp-sc', node.seriesCount || 10, 1, 50);
@@ -940,6 +954,8 @@
         // Вид стимула (цвет по D, яркость, масштаб) задаётся только в секции
         // «🎨 Цвет, яркость и динамика» — отдельных пикеров цвета больше нет.
         if (v('inp-random-pos')) node.singleRandomPos = v('inp-random-pos').checked;
+        // Границы рабочего поля «Определения» (квадрат «высота зоны минус стрелки»).
+        if (v('inp-field-border')) node.showFieldBorder = v('inp-field-border').checked;
         if (v('inp-grid-enabled')) node.singleGridEnabled = v('inp-grid-enabled').checked;
         if (v('inp-grid-x')) node.singleGridX = Math.max(1, Math.min(10, parseInt(v('inp-grid-x').value) || 3));
         if (v('inp-grid-y')) node.singleGridY = Math.max(1, Math.min(10, parseInt(v('inp-grid-y').value) || 3));

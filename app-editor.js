@@ -162,6 +162,7 @@
                 gridX: 3, gridY: 3, activeCells: [{ row: 0, col: 0 }, { row: 0, col: 1 }],
                 cellParams: [defaultCompareCellParams(), defaultCompareCellParams()],
                 stimDistance: dd, stimPPI: dp, singleRandomPos: false,
+                showFieldBorder: true,
                 seriesCount: 10, seriesSize: 6, seriesThreshold: 4, adaptiveAcuity: true,
                 delay1: 1000, duration: 2000, delay2: 1000, isActive: true, isStart: false,
                 branching: { enabled: false, outcomes: { correct: null, wrong: null, timeout: null } }
@@ -175,6 +176,7 @@
                 stimDistance: dd, stimPPI: dp, stimSize: 40, stimDirectionFixed: 'вверх',
                 seriesCount: 10, seriesSize: 6, seriesThreshold: 4, adaptiveAcuity: true, isActive: true,
                 singleRandomPos: false, singleGridEnabled: false, singleGridX: 3, singleGridY: 3,
+                showFieldBorder: true,
                 singleGridShowLines: false, singleGridRandomCell: true, singleGridAvoidRepeat: true,
                 singleGridFixedRow: 0, singleGridFixedCol: 0, singleGridCells: [],
                 singleStimDynamicEnabled: false, singleStimColor1: { r: 255, g: 0, b: 0 },

@@ -435,6 +435,8 @@ function handleFindSameClick(idx) { return window.PlayerSingle.handleFindSameCli
 function createCellElement(cell, params, direction, idx) { return window.PlayerSingle.createCellElement(cell, params, direction, idx); }
 function processCompareAnswer(isCorrect) { return window.PlayerSingle.processCompareAnswer(isCorrect); }
 function finishCompareSeries() { return window.PlayerSingle.finishCompareSeries(); }
+// Границы рабочего поля «Определение» / «Сравнение» (VissortCore.updateFieldBorder)
+function updateFieldBorder(node) { return window.PlayerSingle.updateFieldBorder(node); }
 
 // ==================== ОТВЕТЫ (плоский режим) ====================
 function handleDirectionAnswer(direction) { return window.PlayerSingle.handleDirectionAnswer(direction); }
@@ -709,7 +711,8 @@ function init() {
             startSingleBgAnimation: startSingleBgAnimation,
             startCircleAnimation: startCircleAnimation,
             startBlinkAnimation: startBlinkAnimation,
-            scheduleVoiceCountdown: scheduleVoiceCountdown
+            scheduleVoiceCountdown: scheduleVoiceCountdown,
+            updateFieldBorder: updateFieldBorder
         });
     }
 

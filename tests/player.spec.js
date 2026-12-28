@@ -162,6 +162,30 @@ test.describe('Player — player.html', () => {
 
         const svgCount = await page.locator('#stim svg').count();
         expect(svgCount).toBeGreaterThan(0);
+
+        // Границы рабочего поля «Определение»: квадрат со стороной «высота зоны
+        // стимула минус блок стрелок» (в плоском сценарии включены по умолчанию).
+        const box = await page.evaluate(() => {
+            const b = document.getElementById('field-border');
+            const zone = document.getElementById('stim-display');
+            const rb = document.getElementById('response-buttons');
+            if (!b || !zone) return null;
+            const br = b.getBoundingClientRect();
+            const zr = zone.getBoundingClientRect();
+            const rr = rb ? rb.getBoundingClientRect() : null;
+            return {
+                shown: b.style.display !== 'none',
+                w: Math.round(br.width),
+                h: Math.round(br.height),
+                zoneH: Math.round(zr.height),
+                reserve: rr && rr.height > 0 ? Math.round(zr.bottom - rr.top) : 0
+            };
+        });
+        expect(box, 'границы рабочего поля у пациента').not.toBeNull();
+        expect(box.shown, 'границы показаны').toBe(true);
+        expect(box.reserve, 'блок стрелок виден и учтён').toBeGreaterThan(0);
+        expect(box.w, 'рабочее поле — квадрат').toBe(box.h);
+        expect(box.h, 'сторона = высота зоны минус блок стрелок').toBe(box.zoneH - box.reserve);
     });
 
     test('нажатие стрелки обрабатывается без ошибок', async ({ page }) => {

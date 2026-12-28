@@ -351,6 +351,9 @@ test.describe('Режим «Сравнение» — admin.html', () => {
         await page.fill('#inp-cmp-sc', '7');
         await page.fill('#inp-cmp-dist', '2.5');
         await page.check('#inp-cmp-random-pos');
+        // Границы рабочего поля: по умолчанию включены, здесь выключаем
+        await expect(page.locator('#inp-field-border')).toBeChecked();
+        await page.uncheck('#inp-field-border');
         // Тайминги: единицы измерения — как их показал инспектор (мс/с/мин)
         await page.fill('#inp-cmp-d1', '2');
         await page.fill('#inp-cmp-dur', '1.5');
@@ -375,6 +378,8 @@ test.describe('Режим «Сравнение» — admin.html', () => {
                 delay2: n.delay2,
                 stimDistance: n.stimDistance,
                 singleRandomPos: n.singleRandomPos,
+                showFieldBorder: n.showFieldBorder,
+                uiFieldBorder: document.getElementById('inp-field-border')?.checked,
                 cellSize: n.cellParams[0] && n.cellParams[0].size,
                 cellDistance: n.cellParams[0] && n.cellParams[0].distance,
                 expectedSize: window.VissortCore.acuityToSizePx(1.0, 2.5, n.stimPPI || 96),
@@ -403,6 +408,8 @@ test.describe('Режим «Сравнение» — admin.html', () => {
         expect(Math.abs(node.cellSize - node.expectedSize)).toBeLessThan(0.01);
         expect(node.uiDist).toBe('2.5');
         expect(node.uiRandomPos).toBe(true);
+        expect(node.showFieldBorder, '«Границы рабочего поля» выключены').toBe(false);
+        expect(node.uiFieldBorder, 'чек-блок границ после Apply').toBe(false);
         // Инспектор перерисован из сохранённого узла — значения не сбросились
         expect(node.uiMode).toBe('find_same');
         expect(node.uiPairs).toBe('3');
@@ -475,6 +482,32 @@ test.describe('Воспроизведение сравнения — admin.html'
             await page.evaluate(() => document.getElementById('my-response-arrows')?.style.display),
             'стрелки направлений в сравнении скрыты'
         ).toBe('none');
+
+        // Границы рабочего поля сравнения: квадрат «высота зоны минус блок ответов»
+        // (здесь блок ответов — кнопки «Да / Нет», стрелки направлений скрыты).
+        const fieldBox = await page.evaluate(() => {
+            const b = document.getElementById('field-border');
+            const zone = document.getElementById('stim-display');
+            const answers = document.getElementById('my-compare-answers');
+            if (!b || !zone) return null;
+            const br = b.getBoundingClientRect();
+            const zr = zone.getBoundingClientRect();
+            const ar = answers ? answers.getBoundingClientRect() : null;
+            return {
+                shown: b.style.display !== 'none',
+                w: Math.round(br.width),
+                h: Math.round(br.height),
+                left: Math.round(br.left - zr.left),
+                zoneW: Math.round(zr.width),
+                zoneH: Math.round(zr.height),
+                reserve: ar && ar.height > 0 ? Math.round(zr.bottom - ar.top) : 0
+            };
+        });
+        expect(fieldBox.shown, 'границы рабочего поля сравнения показаны').toBe(true);
+        expect(fieldBox.reserve, 'блок «Да / Нет» виден и учтён').toBeGreaterThan(0);
+        expect(fieldBox.w, 'рабочее поле — квадрат').toBe(fieldBox.h);
+        expect(fieldBox.h, 'сторона = высота зоны минус блок ответов').toBe(fieldBox.zoneH - fieldBox.reserve);
+        expect(Math.abs(fieldBox.left - Math.round((fieldBox.zoneW - fieldBox.h) / 2)), 'по центру зоны').toBeLessThanOrEqual(1);
 
         for (let i = 0; i < 2; i++) {
             await page.waitForFunction(() => window.AppPlayer.getCompareState()?.responsePhaseActive === true, {
@@ -631,5 +664,106 @@ test.describe('«Применить» у узла «Чтение» — admin.htm
         expect(node.duration, '45 с → 45000 мс').toBe(45000);
         expect(node.autoSave).toBe(false);
         expect(node.uiBgMode, 'инспектор перерисован из сохранённого узла').toBe('split');
+    });
+});
+
+// Границы рабочего поля (запрос владельца 27.12.2026): в режимах «Определение» (узел
+// «Стимул») и «Сравнение» рисуется квадрат со стороной «высота зоны стимула минус блок
+// ответов» (стрелки направления или «Да / Нет»); чек-блок «🖼 Показывать границы
+// рабочего поля» в инспекторе эти границы скрывает.
+test.describe('Границы рабочего поля — admin.html', () => {
+    test.beforeEach(async ({ page }) => {
+        await mockAdminLogin(page);
+        await page.goto('/admin.html');
+        await page.waitForSelector('#main-layout', { state: 'visible', timeout: 20000 });
+    });
+
+    test('▶ «Определение»: квадрат «высота зоны минус блок стрелок», чек-блок скрывает границы', async ({
+        page
+    }) => {
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(String(e)));
+
+        const id = await page.evaluate(() => {
+            const st = window.AppState;
+            st.nodes.length = 0;
+            st.connections.length = 0;
+            window.AppEditor.createNewNode('STIMULUS', 100, 100);
+            const n = st.nodes[0];
+            n.isStart = true;
+            n.isActive = true;
+            n.duration = 8000;
+            n.response = 0;
+            n.delay1 = 30;
+            n.delay2 = 30;
+            n.seriesSize = 1;
+            n.seriesCount = 1;
+            window.AppEditor.requestRenderGraph();
+            return n.id;
+        });
+        await page.waitForTimeout(300);
+
+        // Чек-блок границ есть в инспекторе «Определения» и включён по умолчанию
+        await expect(page.locator('#inp-field-border'), 'чек-блок границ в инспекторе').toBeChecked();
+
+        await page.click('#btn-player');
+        await page.waitForFunction(
+            () => {
+                const b = document.getElementById('field-border');
+                return !!b && b.style.display !== 'none';
+            },
+            null,
+            { timeout: 10000 }
+        );
+        await page.waitForFunction(() => !!document.querySelector('#stim svg'), null, { timeout: 10000 });
+
+        const box = await page.evaluate(() => {
+            const b = document.getElementById('field-border');
+            const zone = document.getElementById('stim-display');
+            const arrows = document.getElementById('my-response-arrows');
+            if (!b || !zone) return null;
+            const br = b.getBoundingClientRect();
+            const zr = zone.getBoundingClientRect();
+            const kr = arrows ? arrows.getBoundingClientRect() : null;
+            return {
+                w: Math.round(br.width),
+                h: Math.round(br.height),
+                left: Math.round(br.left - zr.left),
+                top: Math.round(br.top - zr.top),
+                zoneW: Math.round(zr.width),
+                zoneH: Math.round(zr.height),
+                reserve: kr && kr.height > 0 ? Math.round(zr.bottom - kr.top) : 0
+            };
+        });
+        expect(box.reserve, 'блок стрелок виден и учтён').toBeGreaterThan(0);
+        expect(box.w, 'рабочее поле — квадрат').toBe(box.h);
+        expect(box.h, 'сторона = высота зоны минус блок стрелок').toBe(box.zoneH - box.reserve);
+        expect(box.top, 'квадрат прижат к верху зоны').toBe(0);
+        expect(
+            Math.abs(box.left - Math.round((box.zoneW - box.h) / 2)),
+            'квадрат по центру зоны по горизонтали'
+        ).toBeLessThanOrEqual(1);
+
+        await page.click('#btn-stop-player');
+        await page.waitForTimeout(200);
+
+        // Выключаем чек-блок → «💾 Применить» → ▶ больше границ не рисует
+        await page.uncheck('#inp-field-border');
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+        expect(
+            await page.evaluate((nid) => window.AppState.nodes.find((n) => n.id === nid).showFieldBorder, id),
+            'чек-блок сохраняется в узле'
+        ).toBe(false);
+
+        await page.click('#btn-player');
+        await page.waitForFunction(() => !!document.querySelector('#stim svg'), null, { timeout: 10000 });
+        const off = await page.evaluate(() => {
+            const b = document.getElementById('field-border');
+            return b ? b.style.display : 'absent';
+        });
+        expect(off, 'при выключенном чек-блоке границы не показываются').toBe('none');
+        expect(errors, 'без исключений на странице').toEqual([]);
+        await page.click('#btn-stop-player');
     });
 });

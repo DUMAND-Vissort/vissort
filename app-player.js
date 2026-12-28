@@ -323,6 +323,18 @@
             }
         }
 
+        // ==================== ГРАНИЦЫ РАБОЧЕГО ПОЛЯ ====================
+        // Режимы «Определение» (узел «Стимул») и «Сравнение»: квадрат со стороной
+        // «высота зоны стимула минус блок ответов» (стрелки направления или «Да / Нет»).
+        // Рисует ядро (VissortCore.updateFieldBorder), включает узел (`showFieldBorder`).
+        function syncFieldBorder(node) {
+            const VC = global.VissortCore || {};
+            if (!VC.updateFieldBorder || !stimDisplay) return;
+            // У «Сравнения» стрелки направлений скрыты, блок ответов — «Да / Нет».
+            const block = CMP.node ? cmpAnswers || myArrows : myArrows;
+            VC.updateFieldBorder(stimDisplay, block, !!node && node.showFieldBorder !== false);
+        }
+
         function renderVisual(visual) {
             const st = engine.getState();
             const node = rawById.get(String(st.nodeId)) || null;
@@ -345,6 +357,7 @@
             }
             if (stimDisplay) stimDisplay.style.backgroundColor = `rgb(${bg.r},${bg.g},${bg.b})`;
             if (node) applyStimPosition(node, visual.size);
+            if (node) syncFieldBorder(node);
         }
 
         function hideStimulus() {
@@ -730,6 +743,9 @@
             CMP.responseStartTime = performance.now();
             CMP.lastResponse = { answered: false, isCorrect: false, reactionTimeMs: null };
             cmpShowAnswerButtons(!findSame);
+            // Границы рабочего поля сравнения — после показа блока ответов: от его
+            // высоты зависит сторона квадрата.
+            syncFieldBorder(node);
             const dur = (CMP.cellParams[0] && CMP.cellParams[0].duration) || node.duration || 2000;
             CMP.duration = dur;
             CMP.showEndsAt = performance.now() + dur;
@@ -807,6 +823,9 @@
                 // направлений остались бы скрытыми для следующих узлов графа.
                 CMP.node = null;
                 cmpShowAnswerButtons(false);
+                if (global.VissortCore && global.VissortCore.hideFieldBorder) {
+                    global.VissortCore.hideFieldBorder(stimDisplay);
+                }
                 if (stim) {
                     stim.innerHTML = '';
                     stim.style.position = '';
@@ -1198,6 +1217,9 @@
             if (cmpAnswers) {
                 cmpAnswers.remove();
                 cmpAnswers = null;
+            }
+            if (global.VissortCore && global.VissortCore.hideFieldBorder) {
+                global.VissortCore.hideFieldBorder(stimDisplay);
             }
             if (stim) stim.style.position = '';
             if (stimDisplay) stimDisplay.style.display = 'none';

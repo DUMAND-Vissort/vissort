@@ -39,6 +39,23 @@
     area().style.backgroundColor = '';
   }
 
+  // ---- updateFieldBorder ----
+  // Границы рабочего поля «Определение» / «Сравнение»: квадрат со стороной «высота
+  // зоны стимула минус блок ответов» (стрелки направления / «Да / Нет»). Рисует
+  // ядро (VissortCore.updateFieldBorder), включает узел (`showFieldBorder`); без
+  // узла (плоский сценарий) — включено. node == null — скрыть границы.
+  function updateFieldBorder(node) {
+    var C = core();
+    var sd = document.getElementById('stim-display');
+    if (!sd) return;
+    if (!node) {
+      if (C.hideFieldBorder) C.hideFieldBorder(sd);
+      return;
+    }
+    if (!C.updateFieldBorder) return;
+    C.updateFieldBorder(sd, rbtns(), node.showFieldBorder !== false);
+  }
+
   // ---- defaultCellParams ----
   function defaultCellParams() {
     var PS = st();
@@ -215,6 +232,7 @@
     document.querySelectorAll('.btn-resp[data-dir]').forEach(function (b) { b.style.display = 'flex'; });
     document.querySelectorAll('.btn-resp[data-answer]').forEach(function (b) { b.style.display = 'none'; });
     rbtns().style.display = 'flex';
+    updateFieldBorder(p);
     if (window.Voice) window.Voice.sayKey('look', { cancel: true });
     var sd = PS.currentDuration + (p.response != null ? p.response : 0);
     if (p.singleStimDynamicEnabled) sd = Math.max(sd, p.singleStimDuration || 0);
@@ -301,6 +319,7 @@
       createCellElement(cell, params, dir, idx);
     });
     rbtns().style.display = 'none';
+    updateFieldBorder(PS.gCurrentCompareNode || (PS.userScenario && PS.userScenario.params) || null);
     document.querySelectorAll('.grid-cell').forEach(function (el) {
       el.onclick = function () { handleFindSameClick(parseInt(el.dataset.index)); };
     });
@@ -381,6 +400,7 @@
     document.querySelectorAll('.btn-resp[data-dir]').forEach(function (b) { b.style.display = 'none'; });
     document.querySelectorAll('.btn-resp[data-answer]').forEach(function (b) { b.style.display = 'flex'; });
     rbtns().style.display = 'flex';
+    updateFieldBorder(PS.gCurrentCompareNode || (PS.userScenario && PS.userScenario.params) || null);
   }
 
   // ---- showNextCompareRound ----
@@ -613,6 +633,7 @@
   window.PlayerSingle = {
     displayStimulus: displayStimulus,
     hideStimulus: hideStimulus,
+    updateFieldBorder: updateFieldBorder,
     defaultCellParams: defaultCellParams,
     createCellElement: createCellElement,
     showNextStimulus: showNextStimulus,
