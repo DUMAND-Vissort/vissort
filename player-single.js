@@ -67,7 +67,11 @@
       (PS.gCurrentCompareNode && PS.gCurrentCompareNode.stimDistance) ||
       (PS.userScenario && PS.userScenario.params && PS.userScenario.params.distanceMeters) ||
       1;
-    var ppi = (PS.userScenario && PS.userScenario.params && PS.userScenario.params.ppi) || PS.screenPPI || 96;
+    var ppi =
+      (PS.gCurrentCompareNode && PS.gCurrentCompareNode.stimPPI) ||
+      (PS.userScenario && PS.userScenario.params && PS.userScenario.params.ppi) ||
+      PS.screenPPI ||
+      96;
     var acuityToSizePx = core().acuityToSizePx || function () { return 16; };
     return {
       size: acuityToSizePx(1.0, d, ppi),
@@ -382,7 +386,10 @@
   function showFindSameComparison() {
     var PS = st();
     var p = (PS.userScenario && PS.userScenario.params) || {};
-    var pc = Math.max(1, Math.min(20, parseInt(p.pairsCount || 2)));
+    // «Количество пар» узла «Сравнение» (граф) — раньше бралось только из плоского
+    // сценария (p.pairsCount), поэтому в графе значение инспектора терялось.
+    var node = PS.gCurrentCompareNode;
+    var pc = Math.max(1, Math.min(20, parseInt((node && node.pairsCount) || p.pairsCount || 2)));
     var need = pc * 2;
     var usePc = PS.activeCells.length < need ? Math.floor(PS.activeCells.length / 2) : pc;
     if (usePc < 1) {

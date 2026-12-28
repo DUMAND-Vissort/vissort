@@ -360,6 +360,11 @@ test.describe('Режим «Сравнение» — admin.html', () => {
         await page.selectOption('#inp-cmp-dur-unit', 's');
         await page.fill('#inp-cmp-d2', '250');
         await page.selectOption('#inp-cmp-d2-unit', 'ms');
+        // Цвета клетки: пикеры стимула и фона (жалоба «не сохраняет цвета в инспекторе»).
+        await page.fill('#insp-cmp-cells .cmp-cell-block:nth-child(1) .cmp-sc', '#ff0000');
+        await page.fill('#insp-cmp-cells .cmp-cell-block:nth-child(1) .cmp-bg', '#0000ff');
+        await page.selectOption('#insp-cmp-cells .cmp-cell-block:nth-child(1) .cmp-a', '0.4');
+        await page.fill('#insp-cmp-cells .cmp-cell-block:nth-child(1) .cmp-d', '1500');
         await page.click('#inp-apply');
         await page.waitForTimeout(300);
 
@@ -382,12 +387,31 @@ test.describe('Режим «Сравнение» — admin.html', () => {
                 uiFieldBorder: document.getElementById('inp-field-border')?.checked,
                 cellSize: n.cellParams[0] && n.cellParams[0].size,
                 cellDistance: n.cellParams[0] && n.cellParams[0].distance,
-                expectedSize: window.VissortCore.acuityToSizePx(1.0, 2.5, n.stimPPI || 96),
+                cellStimR: n.cellParams[0] && n.cellParams[0].stimR,
+                cellStimG: n.cellParams[0] && n.cellParams[0].stimG,
+                cellBgB: n.cellParams[0] && n.cellParams[0].bgB,
+                cellAcuity: n.cellParams[0] && n.cellParams[0].acuity,
+                cellDuration: n.cellParams[0] && n.cellParams[0].duration,
+                uiCellAcuity: document.querySelector('#insp-cmp-cells .cmp-cell-block .cmp-a')?.value,
+                uiCellDuration: document.querySelector('#insp-cmp-cells .cmp-cell-block .cmp-d')?.value,
+                uiCellStim: document.querySelector('#insp-cmp-cells .cmp-cell-block .cmp-sc')?.value,
+                uiCellBg: document.querySelector('#insp-cmp-cells .cmp-cell-block .cmp-bg')?.value,
+                expectedSize: window.VissortCore.acuityToSizePx(0.4, 2.5, n.stimPPI || 96),
                 uiDist: document.getElementById('inp-cmp-dist')?.value,
                 uiRandomPos: document.getElementById('inp-cmp-random-pos')?.checked,
                 uiMode: document.getElementById('inp-cmp-mode')?.value,
                 uiPairs: document.getElementById('inp-cmp-pairs')?.value,
-                uiSeriesCount: document.getElementById('inp-cmp-sc')?.value
+                uiSeriesCount: document.getElementById('inp-cmp-sc')?.value,
+                uiGridX: document.getElementById('inp-cmp-gx')?.value,
+                uiGridY: document.getElementById('inp-cmp-gy')?.value,
+                uiSeriesSize: document.getElementById('inp-cmp-ss')?.value,
+                uiSeriesThreshold: document.getElementById('inp-cmp-st')?.value,
+                uiDelay1: document.getElementById('inp-cmp-d1')?.value,
+                uiDelay1Unit: document.getElementById('inp-cmp-d1-unit')?.value,
+                uiDuration: document.getElementById('inp-cmp-dur')?.value,
+                uiDurationUnit: document.getElementById('inp-cmp-dur-unit')?.value,
+                uiDelay2: document.getElementById('inp-cmp-d2')?.value,
+                uiDelay2Unit: document.getElementById('inp-cmp-d2-unit')?.value
             };
         }, cmpId);
 
@@ -403,7 +427,7 @@ test.describe('Режим «Сравнение» — admin.html', () => {
         expect(node.delay2, '«Задержка 2»: 250 мс').toBe(250);
         expect(node.stimDistance, '«Дистанция (м)»: 2.5').toBe(2.5);
         expect(node.singleRandomPos, '«Случайное положение стимула» включено').toBe(true);
-        // Размер стимула в клетке пересчитан от новой дистанции
+        // Размер стимула в клетке пересчитан от новой дистанции и новой V (0.4)
         expect(node.cellDistance).toBe(2.5);
         expect(Math.abs(node.cellSize - node.expectedSize)).toBeLessThan(0.01);
         expect(node.uiDist).toBe('2.5');
@@ -414,6 +438,93 @@ test.describe('Режим «Сравнение» — admin.html', () => {
         expect(node.uiMode).toBe('find_same');
         expect(node.uiPairs).toBe('3');
         expect(node.uiSeriesCount).toBe('7');
+        expect(node.uiGridX, 'сетка X после Apply').toBe('4');
+        expect(node.uiGridY, 'сетка Y после Apply').toBe('2');
+        expect(node.uiSeriesSize, 'циклов в серии после Apply').toBe('4');
+        expect(node.uiSeriesThreshold, 'критерий серии после Apply').toBe('3');
+        expect(node.uiDelay1, '«Задержка 1»: 2000 мс = 2 с').toBe('2');
+        expect(node.uiDelay1Unit, 'единица «Задержки 1»').toBe('s');
+        expect(node.uiDuration, '«Время показа»: 1500 мс').toBe('1500');
+        expect(node.uiDurationUnit, 'единица «Времени показа»').toBe('ms');
+        expect(node.uiDelay2, '«Задержка 2»: 250 мс').toBe('250');
+        expect(node.uiDelay2Unit, 'единица «Задержки 2»').toBe('ms');
+        // Цвета клетки сохранены в узел и показаны в перерисованном инспекторе
+        expect(node.cellStimR, 'цвет стимула клетки 1: R').toBe(255);
+        expect(node.cellStimG, 'цвет стимула клетки 1: G').toBe(0);
+        expect(node.cellBgB, 'цвет фона клетки 1: B').toBe(255);
+        expect(node.cellAcuity, 'V клетки 1').toBe(0.4);
+        expect(node.cellDuration, 'время клетки 1').toBe(1500);
+        expect(node.uiCellStim, 'пикер стимула после Apply').toBe('#ff0000');
+        expect(node.uiCellBg, 'пикер фона после Apply').toBe('#0000ff');
+        expect(node.uiCellAcuity, 'V клетки после Apply').toBe('0.4');
+        expect(node.uiCellDuration, 'время клетки после Apply').toBe('1500');
+
+        // Повторный выбор узла: инспектор рисуется с нуля, значения — из узла
+        const again = await page.evaluate((nid) => {
+            window.AppEditor.selectNode(nid);
+            return {
+                stim: document.querySelector('#insp-cmp-cells .cmp-cell-block .cmp-sc')?.value,
+                bg: document.querySelector('#insp-cmp-cells .cmp-cell-block .cmp-bg')?.value,
+                acuity: document.querySelector('#insp-cmp-cells .cmp-cell-block .cmp-a')?.value,
+                duration: document.querySelector('#insp-cmp-cells .cmp-cell-block .cmp-d')?.value
+            };
+        }, cmpId);
+        expect(again, 'пикеры клетки после повторного выбора узла').toEqual({
+            stim: '#ff0000',
+            bg: '#0000ff',
+            acuity: '0.4',
+            duration: '1500'
+        });
+    });
+
+    // Цвета клеток привязаны к месту в сетке (строка/столбец), а не к индексу в списке:
+    // клик по превью сетки меняет набор и порядок клеток — цвета не должны «переезжать».
+    test('цвета клеток сохраняются при смене набора клеток сетки', async ({ page }) => {
+        const cmpId = await page.evaluate(() => {
+            const st = window.AppState;
+            st.nodes.length = 0;
+            st.connections.length = 0;
+            window.AppEditor.createNewNode('COMPARE', 100, 100);
+            const n = st.nodes[0];
+            n.gridX = 3;
+            n.gridY = 2;
+            n.activeCells = [{ row: 0, col: 0 }, { row: 0, col: 1 }];
+            n.cellParams = [0, 1].map((i) =>
+                Object.assign({}, n.cellParams[0], {
+                    stimR: i === 0 ? 255 : 0,
+                    stimG: i === 0 ? 0 : 255,
+                    stimB: 0
+                })
+            );
+            window.AppEditor.requestRenderGraph();
+            // Инспектор рисовался при создании узла — перерисовываем с новыми цветами
+            window.AppInspector.updateCompareInspector(n);
+            return n.id;
+        });
+        await page.waitForTimeout(300);
+
+        // Добавили третью клетку кликом в превью сетки (порядок стал построчным)
+        await page.click('#insp-cmp-grid .cmp-grid-cell[data-row="1"][data-col="0"]');
+        const uiColors = await page.evaluate(() =>
+            Array.from(document.querySelectorAll('#insp-cmp-cells .cmp-cell-block')).map(
+                (d) => d.querySelector('.cmp-sc').value
+            )
+        );
+        expect(uiColors.slice(0, 2), 'цвета первых двух клеток после клика').toEqual(['#ff0000', '#00ff00']);
+
+        await page.click('#inp-apply');
+        await page.waitForTimeout(200);
+        const saved = await page.evaluate((nid) => {
+            const n = window.AppState.nodes.find((x) => x.id === nid);
+            const byCell = {};
+            n.activeCells.forEach((c, i) => {
+                const p = n.cellParams[i] || {};
+                byCell[`${c.row},${c.col}`] = `${p.stimR},${p.stimG}`;
+            });
+            return byCell;
+        }, cmpId);
+        expect(saved['0,0'], 'клетка (1,1) — красный стимул').toBe('255,0');
+        expect(saved['0,1'], 'клетка (1,2) — зелёный стимул').toBe('0,255');
     });
 });
 
@@ -442,7 +553,18 @@ test.describe('Воспроизведение сравнения — admin.html'
             cmp.isStart = true;
             cmp.compareMode = 'direction';
             cmp.activeCells = [{ row: 0, col: 0 }, { row: 0, col: 1 }];
-            cmp.cellParams = cmp.cellParams.map((c) => Object.assign({}, c, { duration: 8000 }));
+            // Разные цвета клеток: ▶ обязан брать их из cellParams узла
+            cmp.cellParams = cmp.cellParams.map((c, i) =>
+                Object.assign({}, c, {
+                    duration: 8000,
+                    stimR: i === 0 ? 255 : 0,
+                    stimG: i === 0 ? 0 : 255,
+                    stimB: 0,
+                    bgR: i === 0 ? 0 : 10,
+                    bgG: 0,
+                    bgB: i === 0 ? 255 : 30
+                })
+            );
             cmp.seriesSize = 2;
             cmp.seriesCount = 1;
             cmp.seriesThreshold = 1;
@@ -469,6 +591,21 @@ test.describe('Воспроизведение сравнения — admin.html'
             { timeout: 10000 }
         );
         expect(await page.locator('#stim .grid-cell').count(), 'две клетки сравнения').toBe(2);
+        // Цвета клеток в ▶ — из cellParams узла (стимул — fill SVG, фон — фон клетки)
+        const cellColors = await page.evaluate(() =>
+            Array.from(document.querySelectorAll('#stim .grid-cell')).map((el) => ({
+                bg: el.style.background,
+                fill: el.querySelector('path')?.getAttribute('fill') || ''
+            }))
+        );
+        expect(cellColors[0], 'клетка 1: красная буква на синем фоне').toEqual({
+            bg: 'rgb(0, 0, 255)',
+            fill: 'rgb(255,0,0)'
+        });
+        expect(cellColors[1], 'клетка 2: зелёная буква на тёмном фоне').toEqual({
+            bg: 'rgb(10, 0, 30)',
+            fill: 'rgb(0,255,0)'
+        });
         const offsets = await page.evaluate(() =>
             Array.from(document.querySelectorAll('#stim .grid-cell svg')).map((s) => s.style.transform || '')
         );

@@ -625,6 +625,19 @@
 
         const previewEl = document.getElementById('insp-cmp-grid');
         previewEl.dataset.selected = JSON.stringify(node.activeCells || []);
+        // Параметры клетки из узла по её месту в сетке (строка/столбец). Нужно потому,
+        // что инспектор каждый раз перерисовывается с пустым #insp-cmp-cells: без этого
+        // пикеры показывали бы значения по умолчанию (белый стимул, чёрный фон) —
+        // «цвета не сохраняются в инспекторе».
+        const nodeCells = Array.isArray(node.activeCells) ? node.activeCells : [];
+        const nodeCellParams = Array.isArray(node.cellParams) ? node.cellParams : [];
+        const nodeParamFor = (cell) => {
+            const i = nodeCells.findIndex((c) => c && cell && c.row === cell.row && c.col === cell.col);
+            return i >= 0 && nodeCellParams[i] ? nodeCellParams[i] : null;
+        };
+        // Порядок клеток на прежней отрисовке — чтобы перенести правки по строке/столбцу,
+        // а не по индексу (при смене размера сетки список клеток меняется).
+        let prevSel = [];
         function renderGrid() {
             const gx = Math.max(2, Math.min(6, parseInt(document.getElementById('inp-cmp-gx')?.value) || 3));
             const gy = Math.max(1, Math.min(6, parseInt(document.getElementById('inp-cmp-gy')?.value) || 3));
@@ -691,12 +704,22 @@
         function renderCells() {
             const c = document.getElementById('insp-cmp-cells');
             if (!c) return;
-            const saved = readCells();
-            c.innerHTML = '';
             let sel = [];
             try { sel = JSON.parse(previewEl.dataset.selected || '[]'); } catch (_) { sel = []; }
+            // Значения уже нарисованных блоков (порядок prevSel) переносятся на клетки
+            // по строке/столбцу; при первой отрисовке блоков нет — берём node.cellParams.
+            const raw = readCells();
+            const saved = sel.map((cell) => {
+                const i = prevSel.findIndex((x) => x && cell && x.row === cell.row && x.col === cell.col);
+                return i >= 0 ? raw[i] || null : null;
+            });
+            const last = saved.filter(Boolean).pop() || null;
+            c.innerHTML = '';
             sel.forEach((cell, idx) => {
-                const p = saved[idx] || saved[saved.length - 1] || { acuity: 1, stimR: 255, stimG: 255, stimB: 255, bgR: 0, bgG: 0, bgB: 0, duration: 2000 };
+                const p =
+                    saved[idx] ||
+                    nodeParamFor(cell) ||
+                    last || { acuity: 1, stimR: 255, stimG: 255, stimB: 255, bgR: 0, bgG: 0, bgB: 0, duration: 2000 };
                 const div = document.createElement('div');
                 div.className = 'cmp-cell-block';
                 let opts = '';
@@ -711,6 +734,7 @@
                     <label>Время (мс)</label><input type="number" class="cmp-d" value="${p.duration || 2000}" min="200" max="5000">`;
                 c.appendChild(div);
             });
+            prevSel = sel.slice();
         }
         inspectorEl._cmpReadCells = readCells;
         inspectorEl._cmpReadGrid = () => JSON.parse(previewEl.dataset.selected || '[]');
