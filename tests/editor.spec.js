@@ -173,3 +173,147 @@ test.describe('Editor — admin.html', () => {
         await expect(page.locator('#canvas')).toBeVisible();
     });
 });
+
+// Связи нескольких узлов: из одного узла может идти несколько связей — ветки
+// correct/wrong/timeout из портов, обычная «Связать» и петля. Раньше элементы
+// связи хранились по ключу from_to, поэтому вторая связь между той же парой
+// перезаписывала первую (одна линия вместо двух, вторую нельзя было удалить),
+// а обычная связь рисовалась тем же зелёным, что и ветка «правильный ответ».
+test.describe('Связи узлов — admin.html', () => {
+    const GREEN = 'rgb(34, 197, 94)'; // ветка «✅ правильный ответ»
+    const BLUE = 'rgb(56, 189, 248)'; // обычная связь «Связать»
+
+    test.beforeEach(async ({ page }) => {
+        await mockAdminLogin(page);
+        await page.goto('/admin.html');
+        await page.waitForSelector('#main-layout', { state: 'visible', timeout: 20000 });
+    });
+
+    async function seedNodes(page) {
+        await page.evaluate(() => {
+            const st = window.AppState;
+            st.nodes.length = 0;
+            st.connections.length = 0;
+            window.AppEditor.createNewNode('STIMULUS', 60, 60);
+            window.AppEditor.createNewNode('STIMULUS', 480, 60);
+            window.AppEditor.createNewNode('STIMULUS', 60, 380);
+            window.AppEditor.requestRenderGraph();
+        });
+        await page.waitForTimeout(300);
+        return page.evaluate(() => window.AppState.nodes.map((n) => n.id));
+    }
+
+    async function dragPortTo(page, fromId, outcome, toId) {
+        const pb = await page
+            .locator(`.scenario-node[data-node-id="${fromId}"] .node-port[data-outcome="${outcome}"]`)
+            .boundingBox();
+        // цель — превью узла (.node-content): центр узла занят кнопками, а клик по
+        // .node-btn обработчик связи игнорирует
+        const tb = await page.locator(`.scenario-node[data-node-id="${toId}"] .node-content`).boundingBox();
+        await page.mouse.move(pb.x + pb.width / 2, pb.y + pb.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2, { steps: 8 });
+        await page.mouse.up();
+        await page.waitForTimeout(200);
+    }
+
+    test('две ветки в один узел — две линии, удаление одной не трогает вторую', async ({ page }) => {
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(String(e)));
+        const [n1, n2] = await seedNodes(page);
+        await page.locator(`.scenario-node[data-node-id="${n1}"] .branch-checkbox`).click();
+        await page.waitForTimeout(300);
+        await dragPortTo(page, n1, 'correct', n2);
+        await dragPortTo(page, n1, 'wrong', n2);
+
+        const state = await page.evaluate(() => ({
+            conns: window.AppState.connections.map((c) => c.outcome),
+            keys: [...window.AppState.connectionElements.keys()],
+            lines: document.querySelectorAll('#canvas .html-graph-line').length
+        }));
+        expect(state.conns).toEqual(['correct', 'wrong']);
+        expect(new Set(state.keys).size, 'у каждой связи свой элемент').toBe(2);
+        expect(state.lines, 'две ветки в один узел — две линии').toBe(2);
+
+        // правый клик по зелёной ветке «правильный ответ» → удалить
+        await page.locator('#canvas .html-graph-line[data-outcome="correct"]').click({ button: 'right' });
+        await page.waitForTimeout(200);
+        await page.locator('#connection-menu button.btn-danger').click();
+        await page.waitForTimeout(300);
+
+        const after = await page.evaluate(() => ({
+            conns: window.AppState.connections.map((c) => c.outcome),
+            lines: [...document.querySelectorAll('#canvas .html-graph-line')].map((el) => el.style.background)
+        }));
+        expect(after.conns).toEqual(['wrong']);
+        expect(after.lines.length, 'вторая ветка осталась на месте').toBe(1);
+        expect(after.lines[0], 'осталась красная ветка «ошибка»').toBe('rgb(239, 68, 68)');
+        expect(errors, 'без исключений на странице').toEqual([]);
+    });
+
+    test('обычная связь «Связать» и ветка «✅» различаются цветом', async ({ page }) => {
+        const [n1, n2, n3] = await seedNodes(page);
+        await page.locator(`.scenario-node[data-node-id="${n1}"] .branch-checkbox`).click();
+        await page.waitForTimeout(300);
+        await dragPortTo(page, n1, 'correct', n2);
+        await page.locator(`.scenario-node[data-node-id="${n1}"] .btn-node-connect`).click();
+        await page.locator(`.scenario-node[data-node-id="${n3}"] .node-content`).click();
+        await page.waitForTimeout(400);
+
+        const lines = await page.evaluate(() =>
+            [...document.querySelectorAll('#canvas .html-graph-line')].map((el) => ({
+                outcome: el.dataset.outcome,
+                to: el.dataset.toId,
+                bg: el.style.background
+            }))
+        );
+        expect(lines.length, 'ветка + обычная связь = две линии').toBe(2);
+        expect(lines.find((l) => l.outcome === 'correct').bg, 'ветка «✅» — зелёная').toBe(GREEN);
+        expect(lines.find((l) => l.to === n3).bg, 'обычная связь — синяя, не зелёная').toBe(BLUE);
+    });
+
+    test('петля и обычная связь одной пары рисуются раздельно, узел тащится без ошибок', async ({ page }) => {
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(String(e)));
+        const [n1, n2] = await seedNodes(page);
+        await page.evaluate(
+            ([a, b]) => {
+                const st = window.AppState;
+                st.connections.push({ fromId: a, toId: b, isLoop: false });
+                st.connections.push({ fromId: a, toId: b, isLoop: true, loopLimit: 2 });
+                window.AppEditor.renderGraph();
+            },
+            [n1, n2]
+        );
+        await page.waitForTimeout(200);
+
+        const before = await page.evaluate(() => ({
+            keys: [...window.AppState.connectionElements.keys()],
+            lines: [...document.querySelectorAll('#canvas .html-graph-line')].map((el) => ({
+                dashed: el.classList.contains('line-dashed'),
+                borderTop: el.style.borderTopColor
+            }))
+        }));
+        expect(before.keys.length, 'петля и обычная связь — разные элементы').toBe(2);
+        expect(before.lines.length).toBe(2);
+        expect(before.lines.find((l) => l.dashed).borderTop, 'петля окрашена сразу при создании').toBe(
+            'rgb(168, 85, 247)'
+        );
+
+        // перетаскивание узла: линии пересчитываются по своим ключам
+        const hb = await page.locator(`.scenario-node[data-node-id="${n1}"] .node-header`).boundingBox();
+        await page.mouse.move(hb.x + hb.width - 30, hb.y + 8);
+        await page.mouse.down();
+        await page.mouse.move(hb.x + hb.width + 20, hb.y + 60, { steps: 6 });
+        await page.mouse.up();
+        await page.waitForTimeout(200);
+
+        const moved = await page.evaluate((id) => {
+            const n = window.AppState.nodes.find((x) => x.id === id);
+            return { x: n.x, y: n.y, lines: document.querySelectorAll('#canvas .html-graph-line').length };
+        }, n1);
+        expect(moved.x, 'узел сдвинулся').toBeGreaterThan(60);
+        expect(moved.lines).toBe(2);
+        expect(errors, 'без исключений на странице').toEqual([]);
+    });
+});

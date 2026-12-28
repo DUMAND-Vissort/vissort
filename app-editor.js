@@ -49,6 +49,43 @@
             (c) => c.fromId === fromId && c.toId === toId && (c.isLoop || false) === false
         );
     }
+    // Ключ DOM-элементов связи. Пары from→to недостаточно: из одного узла может
+    // идти несколько связей в один и тот же узел (ветки correct/wrong/timeout,
+    // петля + обычная связь) — при ключе по паре линии перезаписывали друг друга,
+    // и одну из связей нельзя было ни увидеть, ни удалить через меню.
+    function connectionKey(c) {
+        return c.fromId + '_' + c.toId + '_' + (c.isLoop ? 'L' : '') + (c.outcome || 'plain');
+    }
+    // Ветки выходят из своих портов (35% / 50% / 65% высоты узла — см. ПОРТЫ ВЕТВЛЕНИЯ).
+    const OUTCOME_PORT_TOP = { correct: 0.35, wrong: 0.5, timeout: 0.65 };
+    const OUTCOME_COLOR = { correct: '#22c55e', wrong: '#ef4444', timeout: '#64748b' };
+    const OUTCOME_LABEL = { correct: 'правильный ответ', wrong: 'ошибка', timeout: 'нет ответа' };
+    // Обычная связь («Связать») — синяя: зелёный занят веткой «правильный ответ»,
+    // иначе две связи от узла выглядели одинаково (два зелёных луча из узла).
+    const PLAIN_LINK_COLOR = '#38bdf8';
+    function connectionColor(conn) {
+        if (conn.isLoop) return '#a855f7';
+        return OUTCOME_COLOR[conn.outcome] || PLAIN_LINK_COLOR;
+    }
+    function connectionTitle(conn) {
+        if (conn.isLoop) return 'Петля ×' + (conn.loopLimit || 1);
+        if (OUTCOME_COLOR[conn.outcome]) return 'Ветка: ' + OUTCOME_LABEL[conn.outcome];
+        return 'Связь по умолчанию (без ветвления)';
+    }
+    // Точки начала/конца линии связи. Ветка стартует из центра своего порта,
+    // обычная связь — из точки пересечения с ребром узла по направлению к цели.
+    function connectionEndpoints(conn) {
+        const fn = getNode(conn.fromId), tn = getNode(conn.toId);
+        if (!fn || !tn || conn.fromId === conn.toId) return null;
+        const fc = { x: fn.x + fn.width / 2, y: fn.y + fn.height / 2 };
+        const tc = { x: tn.x + tn.width / 2, y: tn.y + tn.height / 2 };
+        const frac = OUTCOME_PORT_TOP[conn.outcome];
+        const fp = frac != null
+            ? { x: fn.x + fn.width, y: fn.y + fn.height * frac }
+            : getNodeEdgePoint(fn, tc.x, tc.y);
+        const tp = getNodeEdgePoint(tn, fc.x, fc.y);
+        return { fp, tp };
+    }
     // ==================== КНИГИ / ЧТЕНИЕ ====================
     function nodeToReadingParams(node) {
         return {
@@ -246,7 +283,7 @@
                 state.nodeElements.delete(id);
             }
         const cm = new Map();
-        state.connections.forEach((c) => cm.set(c.fromId + '_' + c.toId, c));
+        state.connections.forEach((c) => cm.set(connectionKey(c), c));
         for (const [k, els] of state.connectionElements)
             if (!cm.has(k)) {
                 els.line.remove();
@@ -254,7 +291,7 @@
                 state.connectionElements.delete(k);
             }
         state.connections.forEach((c) => {
-            const k = c.fromId + '_' + c.toId;
+            const k = connectionKey(c);
             if (!state.connectionElements.has(k)) {
                 const { line, arrow } = createConnectionElements(c);
                 if (line && arrow) {
@@ -346,7 +383,7 @@
             // Удаляем старые связи с этим узлом, чтобы не осталось висящих линий
             state.connections.forEach(c => {
                 if (c.fromId === node.id || c.toId === node.id) {
-                    const k = c.fromId + '_' + c.toId;
+                    const k = connectionKey(c);
                     const els = state.connectionElements.get(k);
                     if (els) {
                         els.line.remove();
@@ -836,29 +873,39 @@
             arrow.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); showConnectionMenu(e, conn); });
             return { line: div, arrow };
         }
-        const fp = getNodeEdgePoint(fn, tn.x + tn.width / 2, tn.y + tn.height / 2);
-        const tp = getNodeEdgePoint(tn, fn.x + fn.width / 2, fn.y + fn.height / 2);
+        const ep = connectionEndpoints(conn);
+        if (!ep) return { line: null, arrow: null };
+        const fp = ep.fp, tp = ep.tp;
         const dx = tp.x - fp.x, dy = tp.y - fp.y;
         const len = Math.sqrt(dx * dx + dy * dy);
         if (len < 2) return { line: null, arrow: null };
         const ang = Math.atan2(dy, dx) * (180 / Math.PI);
         const isLoop = conn.isLoop || false;
-        const color = isLoop ? '#a855f7' : (conn.outcome === 'correct' ? '#22c55e' : conn.outcome === 'wrong' ? '#ef4444' : conn.outcome === 'timeout' ? '#64748b' : '#10b981');
+        const color = connectionColor(conn);
+        const title = connectionTitle(conn);
         const line = document.createElement('div');
         line.className = 'html-graph-line ' + (isLoop ? 'line-dashed' : 'line-solid');
+        line.title = title;
+        line.dataset.outcome = conn.outcome || 'plain';
+        line.dataset.fromId = conn.fromId;
+        line.dataset.toId = conn.toId;
+        // cssText перезаписывает ВСЕ инлайн-стили, поэтому цвет ставим после него
+        // (иначе петля создавалась без цвета до первого обновления линии).
+        line.style.cssText = `width:${len}px;left:${fp.x}px;top:${fp.y}px;transform:rotate(${ang}deg);pointer-events:auto;cursor:pointer;`;
         if (!isLoop) line.style.background = color;
         else line.style.borderTopColor = color;
-        line.style.cssText = `width:${len}px;left:${fp.x}px;top:${fp.y}px;transform:rotate(${ang}deg);pointer-events:auto;cursor:pointer;`;
         line.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); showConnectionMenu(e, conn); });
         const ax = fp.x + (dx / len) * 35 - 10, ay = fp.y + (dy / len) * 35 - 10;
         const arrow = document.createElement('div');
         arrow.className = 'line-arrow' + (isLoop ? ' loop-arrow' : '');
         arrow.textContent = '▶';
+        arrow.title = title;
         arrow.style.cssText = `left:${ax}px;top:${ay}px;color:${color};transform:rotate(${ang}deg);position:absolute;display:flex;align-items:center;justify-content:center;width:20px;height:20px;font-size:16px;z-index:1000;cursor:pointer;pointer-events:auto;`;
         arrow.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); showConnectionMenu(e, conn); });
         return { line, arrow };
     }
     function updateConnectionElements(els, conn) {
+        if (!els || !els.line || !els.arrow) return;
         const fn = getNode(conn.fromId), tn = getNode(conn.toId);
         if (!fn || !tn) return;
         if (conn.fromId === conn.toId) {
@@ -869,14 +916,15 @@
             els.arrow.style.top = cy + ls / 2 - 10 + 'px';
             return;
         }
-        const fp = getNodeEdgePoint(fn, tn.x + tn.width / 2, tn.y + tn.height / 2);
-        const tp = getNodeEdgePoint(tn, fn.x + fn.width / 2, fn.y + fn.height / 2);
+        const ep = connectionEndpoints(conn);
+        if (!ep) return;
+        const fp = ep.fp, tp = ep.tp;
         const dx = tp.x - fp.x, dy = tp.y - fp.y;
         const len = Math.sqrt(dx * dx + dy * dy);
         if (len < 2) return;
         const ang = Math.atan2(dy, dx) * (180 / Math.PI);
         const isLoop = conn.isLoop || false;
-        const color = isLoop ? '#a855f7' : (conn.outcome === 'correct' ? '#22c55e' : conn.outcome === 'wrong' ? '#ef4444' : conn.outcome === 'timeout' ? '#64748b' : '#10b981');
+        const color = connectionColor(conn);
         els.line.style.width = len + 'px';
         els.line.style.left = fp.x + 'px';
         els.line.style.top = fp.y + 'px';
@@ -901,7 +949,7 @@
             updateNodeElement(state.nodeElements.get(node.id), node);
             state.connections.forEach((c) => {
                 if (c.fromId === node.id || c.toId === node.id)
-                    updateConnectionElements(state.connectionElements.get(c.fromId + '_' + c.toId), c);
+                    updateConnectionElements(state.connectionElements.get(connectionKey(c)), c);
             });
         }
     }
@@ -921,7 +969,7 @@
             updateNodeElement(state.nodeElements.get(node.id), node);
             state.connections.forEach((c) => {
                 if (c.fromId === node.id || c.toId === node.id)
-                    updateConnectionElements(state.connectionElements.get(c.fromId + '_' + c.toId), c);
+                    updateConnectionElements(state.connectionElements.get(connectionKey(c)), c);
             });
         }
     }
@@ -1007,6 +1055,7 @@
     // ==================== EXPORT ====================
     window.AppEditor = {
         generateId, getNode, getNodeComputedSize, getNodeComputedSizeMm, canAddConnection,
+        connectionKey, connectionColor, connectionEndpoints,
         nodeToReadingParams, defaultCompareCellParams, createNewNode, deleteNode, selectNode,
         requestRenderGraph, renderGraph, clearTempLine, createNodeElement, updateNodeElement,
         fillReadingNodeInfo, fillStimulusNodeInfo, fillCompareNodeInfo,
