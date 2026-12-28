@@ -40,7 +40,7 @@
 > впервые под функциональными тестами (`tests/user.spec.js`, 9 тестов, включая калибровку камеры); починен мастер
 > калибровки на `user.html`: шаг «Калибровка камеры» больше не виснет на «Проверка…» — на время мастера глушится
 > цикл детекции камеры плеера (CPU-бэкенд вешал главный поток). Полный прогон:
-> `npx playwright test` — **88 passed / 2 skipped** (91 тест, 15 файлов), `npm run test:node` — 47. Подробности — §12 (последние блоки).
+> `npx playwright test` — **89 passed / 2 skipped** (91 тест, 15 файлов), `npm run test:node` — 47. Подробности — §12 (последние блоки).
 
 ---
 
@@ -327,7 +327,7 @@
 ## ✅ Регламент проверки после правок
 
 1. `node --check app.js`, `node --check app-inspector.js`, `node --check app-player.js`, `node --check player-engine.js`, `node --check vissort-stimulus.js`, `node --check vissort-core.js`.
-2. Автотесты: `npx playwright test` (сервер поднимается сам на :5500) — **88 passed / 2 skipped** (91 тест, 15 файлов) на 29.12.2026; с заданными `TEST_EMAIL`/`TEST_PASSWORD` — 89 passed / 1 skipped (полный прогон идёт в любом окружении: `supabase.min.js`, `jszip.min.js`, `face-api.min.js`, `models/*` и шрифт Сивцева — локальные, см. §12); `npm run test:node` — 47 passed; `npm run lint` — 0 errors (225 warnings `no-unused-vars`). В CI (`test.yml`) эти три команды идут подряд: `npm run lint` → `npm run test:node` → `npx playwright test`. Плеер пациента — `tests/user.spec.js` (9 тестов, мок Supabase; два последних — мастер калибровки камеры).
+2. Автотесты: `npx playwright test` (сервер поднимается сам на :5500) — **89 passed / 2 skipped** (91 тест, 15 файлов) на 29.12.2026; с заданными `TEST_EMAIL`/`TEST_PASSWORD` — 90 passed / 1 skipped (полный прогон идёт в любом окружении: `supabase.min.js`, `jszip.min.js`, `face-api.min.js`, `models/*` и шрифт Сивцева — локальные, см. §12); `npm run test:node` — 47 passed; `npm run lint` — 0 errors (225 warnings `no-unused-vars`). В CI (`test.yml`) эти три команды идут подряд: `npm run lint` → `npm run test:node` → `npx playwright test`. Плеер пациента — `tests/user.spec.js` (9 тестов, мок Supabase; два последних — мастер калибровки камеры).
 3. Живой браузер (Live Server) → `admin.html` → консоль: `[zoom] installed`, `[new] installed`, без `[fix]` и без `[app] init() failed`.
 4. Стимул → «🎨 Цвет, яркость и динамика» → ползунок контраста −60…+60 → поля яркостей меняются на глазах; «💾 Применить» → плеер: соотношение стимул/фон видно. В списке «цвет / D» первые два пункта — ⚪ Белый и ⚫ Чёрный (вне шкалы, без диоптрий).
 5. «⚡ Динамика» снять → масштаб/яркость конца скрыты, старт/тайминги/шаг/режим активны, списки цветов старт/конец активны (в каждом первыми идут ⚪ Белый и ⚫ Чёрный); ▶: «Задержка 1» — пустой экран, «Показ» — стимул на экране, «Ожидание ответа» — стимул скрыт (ответ ещё принимается), «Задержка 2» — пусто.
