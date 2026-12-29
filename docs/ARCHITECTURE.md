@@ -85,7 +85,7 @@
 | `app-blink-camera.js` | `AppBlinkCamera` | моргание (EAR) + камера редактора |
 | `app-auth.js` | `AppAuth` | Supabase auth + SW + `ADMIN_EMAILS` |
 | `app-utils.js` | `AppUtils` | утилиты + анимации редактора (дублируют PlayerAnimation) |
-| `app-export.js` | `AppExport` | выгрузка облачных списков в Excel: кнопки `#btn-export-users` / `#btn-export-scenarios` / `#btn-export-results` в шапке `admin.html` → `Data.fetchCloudUsers/fetchCloudScenarios/fetchCloudResults` → `VissortCore.xlsxFiles` + `JSZip` → `.xlsx`; результаты тренировок — одной таблицей с подставленными Email и ФИО (`mergeResults`) |
+| `app-export.js` | `AppExport` | выгрузка облачных списков в Excel: кнопки `#btn-export-users` / `#btn-export-scenarios` / `#btn-export-results` / `#btn-export-user-results` в шапке `admin.html` → `Data.fetchCloudUsers/fetchCloudScenarios/fetchCloudResults` → `VissortCore.xlsxFiles` + `JSZip` → `.xlsx`; результаты тренировок — одной таблицей с подставленными Email и ФИО (`mergeResults`), по одному пользователю — по имени из `VissortDialog.prompt` (`findUser`) |
 | `app.js` | `updateInspector`, `switchMode`, обёртки | bootstrap + `init()` + мосты |
 
 ### 4.3 Плеер (`player-*.js`, вход user/player)

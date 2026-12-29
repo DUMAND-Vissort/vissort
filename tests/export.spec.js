@@ -1,8 +1,9 @@
 // Выгрузка облачных списков в Excel (admin.html): кнопки «⬇ Пользователи», «⬇ Сценарии»,
-// «⬇ Результаты». Проверяем: кнопки в шапке, скачивание .xlsx (профили, сценарии,
-// результаты тренировок одной таблицей с Email и ФИО), содержимое листа (заголовки + строки),
-// уведомление при пустом облаке, а также новую раскладку шапки — скрытая вторая строка
-// и порядок «Открыть → Сохранить».
+// «⬇ Результаты», «⬇ Результаты пользователя». Проверяем: кнопки в шапке, скачивание .xlsx
+// (профили, сценарии, результаты тренировок одной таблицей с Email и ФИО, результаты одного
+// пользователя по введённому имени), содержимое листа (заголовки + строки),
+// уведомление при пустом облаке / неизвестном имени, а также новую раскладку шапки —
+// скрытая вторая строка и порядок «Открыть → Сохранить».
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 
@@ -129,10 +130,13 @@ test.describe('Экспорт списков в Excel — admin.html', () => {
         await page.waitForSelector('#main-layout', { state: 'visible', timeout: 20000 });
     });
 
-    test('кнопки «Пользователи», «Сценарии» и «Результаты» видны в шапке', async ({ page }) => {
+    test('кнопки «Пользователи», «Сценарии», «Результаты» и «Результаты пользователя» видны в шапке', async ({
+        page
+    }) => {
         await expect(page.locator('#btn-export-users')).toBeVisible();
         await expect(page.locator('#btn-export-scenarios')).toBeVisible();
         await expect(page.locator('#btn-export-results')).toBeVisible();
+        await expect(page.locator('#btn-export-user-results')).toBeVisible();
     });
 
     test('вторая строка шапки (Диоптрии/Возраст) скрыта', async ({ page }) => {
@@ -196,6 +200,60 @@ test.describe('Экспорт списков в Excel — admin.html', () => {
         // 1 заголовок + 2 записи
         expect(xml).toContain('<row r="3">');
         expect(xml).not.toContain('<row r="4">');
+    });
+
+    test('«Результаты пользователя» → спрашивает имя и скачивает .xlsx только этого пользователя', async ({ page }) => {
+        await page.click('#btn-export-user-results');
+        const dialog = page.locator('#vissort-dialog');
+        await expect(dialog).toBeVisible();
+        await expect(page.locator('#vd-input')).toBeVisible();
+        await page.fill('#vd-input', 'b@test.ru');
+        const [download] = await Promise.all([page.waitForEvent('download'), page.click('#vd-ok')]);
+        expect(download.suggestedFilename()).toMatch(/^Результаты_Пётр Петров_\d{4}-\d{2}-\d{2}\.xlsx$/);
+        const xml = await readSheetXml(page, download);
+        expect(xml).toContain('b@test.ru');
+        expect(xml).toContain('Пётр Петров');
+        expect(xml).toContain('user_compare');
+        // Чужих результатов в файле нет
+        expect(xml).not.toContain('a@test.ru');
+        expect(xml).not.toContain('user_single');
+        // 1 заголовок + 1 запись
+        expect(xml).toContain('<row r="2">');
+        expect(xml).not.toContain('<row r="3">');
+    });
+
+    test('«Результаты пользователя»: поиск по части ФИО', async ({ page }) => {
+        await page.click('#btn-export-user-results');
+        await expect(page.locator('#vd-input')).toBeVisible();
+        await page.fill('#vd-input', 'иван');
+        const [download] = await Promise.all([page.waitForEvent('download'), page.click('#vd-ok')]);
+        expect(download.suggestedFilename()).toMatch(/^Результаты_Иван Иванов_\d{4}-\d{2}-\d{2}\.xlsx$/);
+        const xml = await readSheetXml(page, download);
+        expect(xml).toContain('a@test.ru');
+        expect(xml).toContain('user_single');
+        expect(xml).not.toContain('Пётр Петров');
+    });
+
+    test('«Результаты пользователя»: неизвестное имя → уведомление, файл не скачивается', async ({ page }) => {
+        let downloaded = false;
+        page.on('download', () => (downloaded = true));
+        await page.click('#btn-export-user-results');
+        await expect(page.locator('#vd-input')).toBeVisible();
+        await page.fill('#vd-input', 'нет такого пользователя');
+        await page.click('#vd-ok');
+        await expect(page.locator('#vd-msg')).toContainText('Пользователь не найден');
+        await page.click('#vd-ok');
+        expect(downloaded, 'файл не должен скачиваться').toBe(false);
+    });
+
+    test('«Результаты пользователя»: отмена ввода → файл не скачивается', async ({ page }) => {
+        let downloaded = false;
+        page.on('download', () => (downloaded = true));
+        await page.click('#btn-export-user-results');
+        await expect(page.locator('#vd-input')).toBeVisible();
+        await page.click('#vd-cancel');
+        await expect(page.locator('#vissort-dialog')).toBeHidden();
+        expect(downloaded, 'файл не должен скачиваться').toBe(false);
     });
 
     test('«Результаты» при пустом облаке → уведомление, файл не скачивается', async ({ page }) => {

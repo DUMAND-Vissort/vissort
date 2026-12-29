@@ -2,7 +2,8 @@
  * Экспорт: window.AppExport
  * Зависимости: window.Data (fetchCloudUsers/fetchCloudScenarios/fetchCloudResults),
  *              window.VissortCore (xlsxFiles/xlsxObjectsToRows), JSZip, VissortDialog, VLog
- * Кнопки в шапке: #btn-export-users, #btn-export-scenarios, #btn-export-results.
+ * Кнопки в шапке: #btn-export-users, #btn-export-scenarios, #btn-export-results,
+ * #btn-export-user-results (результаты одного пользователя — имя спрашивается в VissortDialog.prompt).
  */
 (function () {
     'use strict';
@@ -134,6 +135,11 @@
         else alert(msg);
     }
 
+    // Значение опции: константа или функция от строк (имя файла/листа может зависеть от данных).
+    function val(v, rows) {
+        return typeof v === 'function' ? v(rows) : v;
+    }
+
     // Общий сценарий: спросить облако → собрать книгу → скачать.
     async function exportList(opts) {
         const btn = document.getElementById(opts.buttonId);
@@ -149,13 +155,14 @@
             }
             const rows = await fetchFn();
             if (!rows.length) {
-                notify(opts.emptyText);
+                notify(val(opts.emptyText, rows));
                 return 0;
             }
             const { keys, labels } = columnsFor(rows, opts.preferred, opts.headers);
-            const blob = await toXlsxBlob(opts.sheetName, labels, keys, rows);
-            downloadBlob(blob, opts.filePrefix + '_' + today() + '.xlsx');
-            VLog.log('[AppExport]', opts.filePrefix, '→', rows.length, 'строк');
+            const blob = await toXlsxBlob(val(opts.sheetName, rows), labels, keys, rows);
+            const prefix = val(opts.filePrefix, rows);
+            downloadBlob(blob, prefix + '_' + today() + '.xlsx');
+            VLog.log('[AppExport]', prefix, '→', rows.length, 'строк');
             return rows.length;
         } catch (e) {
             VLog.warn('[AppExport] ошибка выгрузки:', e.message);
@@ -212,6 +219,75 @@
         });
     }
 
+    // Поиск пользователя по тому, что ввели: email, ФИО или ID (точное совпадение, затем вхождение).
+    function findUser(users, query) {
+        const q = String(query == null ? '' : query).trim().toLowerCase();
+        if (!q) return null;
+        const norm = (s) => String(s == null ? '' : s).trim().toLowerCase();
+        return (
+            (users || []).find((u) => norm(u.email) === q) ||
+            (users || []).find((u) => norm(u.full_name) === q || norm(u.id) === q) ||
+            (users || []).find((u) => norm(u.email).includes(q) || norm(u.full_name).includes(q)) ||
+            null
+        );
+    }
+
+    // Имя для файла: без запрещённых в Windows символов, не длиннее 60 знаков.
+    function fileSafe(s) {
+        const t = String(s == null ? '' : s)
+            .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 60);
+        return t || 'пользователь';
+    }
+
+    function askUserName() {
+        const msg = 'Результаты какого пользователя выгрузить? Введите email или ФИО:';
+        if (window.VissortDialog && window.VissortDialog.prompt) {
+            return window.VissortDialog.prompt(msg, '');
+        }
+        return Promise.resolve(window.prompt(msg, ''));
+    }
+
+    // Результаты одного пользователя: имя спрашиваем при нажатии кнопки.
+    async function exportUserResults() {
+        const query = await askUserName();
+        if (query == null) return 0;
+        const q = String(query).trim();
+        if (!q) {
+            notify('Не указано имя пользователя');
+            return 0;
+        }
+        let reason = '';
+        let who = null;
+        return exportList({
+            buttonId: 'btn-export-user-results',
+            rows: async () => {
+                const [results, users] = await Promise.all([
+                    window.Data.fetchCloudResults(),
+                    window.Data.fetchCloudUsers()
+                ]);
+                who = findUser(users, q);
+                if (!who) {
+                    reason = 'Пользователь не найден: «' + q + '»';
+                    return [];
+                }
+                const own = results.filter((r) => String(r && r.user_id) === String(who.id));
+                if (!own.length) {
+                    reason = 'У пользователя «' + (who.full_name || who.email || q) + '» нет результатов тренировок';
+                    return [];
+                }
+                return mergeResults(own, users);
+            },
+            preferred: RESULT_KEYS,
+            headers: RESULT_HEADERS,
+            sheetName: () => 'Результаты ' + (who.full_name || who.email || q),
+            filePrefix: () => 'Результаты_' + fileSafe((who && (who.full_name || who.email)) || q),
+            emptyText: () => reason || 'В облаке нет результатов тренировок'
+        });
+    }
+
     function init() {
         const bu = document.getElementById('btn-export-users');
         if (bu) bu.addEventListener('click', exportUsers);
@@ -219,13 +295,17 @@
         if (bs) bs.addEventListener('click', exportScenarios);
         const br = document.getElementById('btn-export-results');
         if (br) br.addEventListener('click', exportResults);
+        const bur = document.getElementById('btn-export-user-results');
+        if (bur) bur.addEventListener('click', exportUserResults);
     }
 
     window.AppExport = {
         exportUsers: exportUsers,
         exportScenarios: exportScenarios,
         exportResults: exportResults,
+        exportUserResults: exportUserResults,
         mergeResults: mergeResults,
+        findUser: findUser,
         toXlsxBlob: toXlsxBlob,
         columnsFor: columnsFor,
         downloadBlob: downloadBlob
