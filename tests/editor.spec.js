@@ -894,6 +894,13 @@ test.describe('Воспроизведение чтения — admin.html', () =
                 text: cnt.textContent,
                 align: getComputedStyle(cnt).textAlign,
                 alignP: getComputedStyle(cnt.querySelector('p') || cnt).textAlign,
+                hyphens: getComputedStyle(cnt).hyphens,
+                lineRatio:
+                    Math.round(
+                        (parseFloat(getComputedStyle(cnt).lineHeight) /
+                            parseFloat(getComputedStyle(cnt).fontSize)) *
+                            100
+                    ) / 100,
                 font: cnt.style.fontFamily,
                 weight: cnt.style.fontWeight,
                 fontSize: cnt.style.fontSize,
@@ -923,6 +930,8 @@ test.describe('Воспроизведение чтения — admin.html', () =
         expect(read.arrows, 'стрелки направлений скрыты').toBe('none');
         expect(read.align, 'текст чтения по ширине').toBe('justify');
         expect(read.alignP, 'абзацы чтения по ширине').toBe('justify');
+        expect(read.hyphens, 'переносы слов включены').toBe('auto');
+        expect(read.lineRatio, 'межстрочный интервал 1,5').toBe(1.5);
 
         // Время показа вышло — чтение закрылось и ▶ пошёл по связи к «Стимулу».
         await page.waitForFunction((sid) => window.AppPlayer.getState()?.nodeId === sid, ids.stimId, {

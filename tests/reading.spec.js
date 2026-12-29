@@ -180,6 +180,10 @@ test.describe('Reading — player.html', () => {
             await page.evaluate(() => getComputedStyle(document.getElementById('reading-content')).textAlign),
             'текст чтения по ширине (слева и справа)'
         ).toBe('justify');
+        expect(
+            await page.evaluate(() => getComputedStyle(document.getElementById('reading-content')).hyphens),
+            'переносы слов включены'
+        ).toBe('auto');
     });
 
     test('toolbar чтения видим при активном чтении', async ({ page }) => {

@@ -177,12 +177,15 @@
 > снятая галочка — поле выключено, текст на всю зону). Прогон: `npx playwright test` — **101 passed / 2 skipped**
 > (103 теста), `npm run lint` — 0 errors (224 warnings), `npm run test:node` — 47 pass.
 >
-> **Текст чтения по ширине (29.12.2026):** «надо форматировать текст с выравниванием слева и справа» —
-> в `#reading-content` добавлены `text-align: justify` + `text-justify: inter-word` во всех четырёх страницах с
-> чтением (`admin.html`, `clinic.html`, `player.html`, `user.html`); в JS выравнивание не перебивается (инлайн-стилей
-> `text-align` у текста чтения нет). Проверки добавлены в существующие тесты: `tests/editor.spec.js` (▶ «Чтение» —
-> `getComputedStyle` текста и абзаца = `justify`), `tests/reading.spec.js` (текст из сценария — `justify`).
-> Прогон: `tests/reading.spec.js` — 5 passed; `tests/editor.spec.js` — 17 passed / 1 skipped.
+> **Текст чтения по ширине с переносами (29.12.2026):** «справа не форматируется, форматирование надо с переносами,
+> межстрочный интервал 1,5» — в `#reading-content` (`admin.html`, `clinic.html`, `player.html`, `user.html`) стоит
+> `text-align: justify; text-justify: inter-word`, переносы включены (`-webkit-hyphens: auto; hyphens: auto`,
+> `word-break: normal` — было `hyphens: none; word-break: keep-all`, из-за чего при крупном шрифте и узкой колонке
+> слова не влезали и правый край не выравнивался), `line-height: 1.5` задан и на `#reading-content` (`<html lang="ru">`
+> на всех страницах — словарь переносов Chromium русский, работает). JS выравнивание не перебивает. Проверки — в
+> существующих тестах: `tests/editor.spec.js` (▶ «Чтение» — `justify` у текста и абзаца, `hyphens: auto`, межстрочный
+> 1,5), `tests/reading.spec.js` (текст из сценария — `justify` + `hyphens: auto`). Прогон:
+> `tests/reading.spec.js tests/editor.spec.js` — 22 passed / 1 skipped.
 
 ---
 
