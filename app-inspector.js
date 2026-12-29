@@ -370,7 +370,8 @@
         // --- РАБОЧЕЕ ПОЛЕ ---
         // Границы рабочего поля режима «Определение»: квадрат со стороной «высота
         // зоны стимула минус блок стрелок». Рисуют плееры (VissortCore.updateFieldBorder)
-        // по узлу: ▶ редактора и плеер пациента.
+        // по узлу: ▶ редактора и плеер пациента. Галочка прячет только рамку — поле
+        // (и геометрия стимула) при снятой галочке то же (запрос владельца 29.12.2026).
         html += '<div class="panel-section" style="background:#0a1a20;border-color:#0ea5e9;">';
         html += '<h3 style="color:#38bdf8;border-color:#0ea5e9;">🖼 Рабочее поле</h3>';
         html += `<label><input type="checkbox" id="inp-field-border" ${node.showFieldBorder !== false ? 'checked' : ''}> Показывать границы рабочего поля</label>`;
@@ -588,7 +589,8 @@
         html += `<label>Дистанция (м)</label><input type="number" id="inp-cmp-dist" value="${(node.stimDistance || 1).toFixed(1)}" min="0.1" max="20" step="0.1">`;
         html += `<label><input type="checkbox" id="inp-cmp-random-pos" ${node.singleRandomPos ? 'checked' : ''}> 🎲 Случайное положение стимула</label>`;
         // Границы рабочего поля «Сравнения»: квадрат «высота зоны минус блок ответов
-        // («Да / Нет» или стрелки)» — рисуют плееры (VissortCore.updateFieldBorder).
+        // («Да / Нет» или стрелки)» — рисуют плееры (VissortCore.updateFieldBorder);
+        // галочка прячет только рамку, поле остаётся тем же.
         html += `<label><input type="checkbox" id="inp-field-border" ${node.showFieldBorder !== false ? 'checked' : ''}> 🖼 Показывать границы рабочего поля</label>`;
         html += '</div>';
         html += '<div class="panel-section" style="background:#1a1a0a;border-color:#eab308;">';
@@ -778,7 +780,8 @@
         html += `<label>Межзнаковый интервал (1.0–5.0 = 0.1–0.5 кегля)</label><input type="number" id="inp-reading-letter-spacing" value="${(node.readingLetterSpacing || 1.0).toFixed(1)}" min="1" max="5" step="0.5">`;
         // Границы рабочего поля чтения: текст книги живёт в том же квадрате, что стимул
         // «Определения» (сторона = высота зоны минус панель листания), а не во всей зоне.
-        // Рисует ▶ редактора (VissortCore.updateFieldBorder), снятая галочка — без поля.
+        // Рисует ▶ редактора (VissortCore.updateFieldBorder); галочка прячет только рамку —
+        // само поле при снятой галочке то же (запрос владельца 29.12.2026).
         html += `<label><input type="checkbox" id="inp-field-border" ${node.showFieldBorder !== false ? 'checked' : ''}> 🖼 Показывать границы рабочего поля</label>`;
         // Ширина текста в процентах от ширины рабочего поля (запрос владельца 29.12.2026):
         // 110% — текст во всю ширину поля, 100% (по умолчанию) — по 5% поля слева и справа,

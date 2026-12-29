@@ -202,7 +202,10 @@
                 hyphens: auto;
             }
             #reading-content p {
+                /* Абзацы отделяются пустой строкой (запрос владельца 29.12.2026):
+                   отступ = одна строка текста (1lh), 1em — запас для старых браузеров. */
                 margin: 0 0 1em 0;
+                margin: 0 0 1lh 0;
             }
             #reading-toolbar {
                 display: none;

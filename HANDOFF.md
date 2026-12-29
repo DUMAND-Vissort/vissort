@@ -287,6 +287,23 @@
 > генератор (`params.readingTextWidth`, перенос в узел). Прогон: `npx playwright test` — **108 passed /
 > 2 skipped** (110 тестов), `npm run lint` — 0 errors (224 warnings), `npm run test:node` — **51 pass**.
 
+> **Чтение: абзацы отделяются пустой строкой + поле не зависит от галочки границ (29.12.2026):**
+> требования владельца — «абзацы отделяются пустой строкой» и «границы рабочего поля одни и те же,
+> что при показе границ, что при их скрытии». (1) Абзацы: `#reading-content p` в `admin.html`,
+> `clinic.html`, `player.html`, `user.html` — `margin: 0 0 1em 0; margin: 0 0 1lh 0;` (отступ = одна
+> строка текста; `line-height` приходит из `readingLineHeight` 1.0–5.0, поэтому `1em` давал 0.67
+> строки; `1em` оставлен запасом для браузеров без `lh`), у `h1…h6` то же; пустая строка в начале
+> (`<p data-read="pre" style="margin:0">`) и привязка к тексту не менялись. (2) Поле: `updateFieldBorder`
+> (`vissort-core.js`) теперь всегда вписывает рабочий элемент в квадрат, а `visible === false` только
+> прячет рамку (`el._fbOn = show`); `hideFieldBorder` — по-прежнему «снять поле совсем» (режим закрыт,
+> `_fbOn = null`, рабочему элементу возвращена зона); `resize` пересчитывает поле и со скрытой рамкой.
+> `applyReadingField` (`player-reading-mode.js`) и `readFieldLayout` (`app-player.js`) держат
+> `padding-bottom: 20px` у `#reading-content` при любой галочке. Тесты: `tests/reading.spec.js` —
+> «абзацы отделяются пустой строкой», «плоский сценарий: showFieldBorder…» (поле со скрытой рамкой —
+> прежний квадрат); `tests/editor.spec.js` — «▶ «Чтение»…» (рамки нет, поле и место те же).
+> Прогон: `npx playwright test` — **109 passed / 2 skipped** (111 тестов), `npm run lint` — 0 errors
+> (224 warnings), `npm run test:node` — 51 pass / 0 fail.
+
 ---
 
 ## ✅ Сделано и работает

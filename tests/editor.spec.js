@@ -1307,7 +1307,7 @@ test.describe('Воспроизведение чтения — admin.html', () =
         expect(await topText(), '«Вижу хорошо»: страница начинается с тех же слов').toBe(textBefore);
 
         // 3. Галочка «🖼 Показывать границы рабочего поля» у узла чтения: снята —
-        // поле выключено, текст снова на всю зону (как в «Определении»).
+        // рамка не рисуется, но рабочее поле то же (запрос владельца 29.12.2026).
         await page.click('#btn-stop-player');
         await page.waitForTimeout(200);
         await page.evaluate((rid) => window.AppEditor.selectNode(rid), ids.rdId);
@@ -1347,12 +1347,25 @@ test.describe('Воспроизведение чтения — admin.html', () =
                 frame: b ? b.style.display : 'absent',
                 w: Math.round(vr.width),
                 h: Math.round(vr.height),
+                left: Math.round(vr.left - zr.left),
+                top: Math.round(vr.top - zr.top),
                 zoneW: Math.round(zr.width),
                 zoneH: Math.round(zr.height)
             };
         });
-        expect(off.frame, 'при выключенном чек-блоке поле не рисуется').toBe('none');
-        expect([off.w, off.h], 'текст снова на всю зону').toEqual([off.zoneW, off.zoneH]);
+        expect(off.frame, 'при выключенном чек-блоке рамка не рисуется').toBe('none');
+        // Границы поля те же, что при показанной рамке: снятая галочка меняет только
+        // видимость линий, геометрия поля (и раскладка текста) остаётся прежней.
+        expect([off.w, off.h], 'поле — тот же квадрат со скрытой рамкой').toEqual([
+            geo.w,
+            geo.h
+        ]);
+        expect(off.left, 'поле там же по горизонтали').toBe(geo.left);
+        expect(off.top, 'поле прижато к верху зоны').toBe(0);
+        expect(
+            off.w,
+            'поле уже зоны (не растянуто на всю зону)'
+        ).toBeLessThan(off.zoneW);
         expect(errors, 'без исключений на странице').toEqual([]);
         await page.click('#btn-stop-player');
     });

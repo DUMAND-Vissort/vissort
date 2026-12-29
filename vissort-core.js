@@ -586,14 +586,13 @@
     }
 
     // Рамка + рабочее поле. workEl необязателен (без него двигается только рамка).
+    // visible управляет ТОЛЬКО видимостью рамки: рабочее поле — один и тот же квадрат
+    // при показанных и скрытых границах (запрос владельца 29.12.2026), иначе снятая
+    // галочка меняла бы геометрию стимула/текста, а не только вид границ.
     function updateFieldBorder(container, block, visible, workEl) {
         if (!container) return null;
+        const show = visible !== false;
         let el = container.querySelector('#' + FIELD_BORDER_ID);
-        if (!visible) {
-            if (el) el.style.display = 'none';
-            applyFieldArea(container, block, false, workEl);
-            return el;
-        }
         if (!el) {
             el = document.createElement('div');
             el.id = FIELD_BORDER_ID;
@@ -605,10 +604,11 @@
         }
         el._fbBlock = block || null;
         if (workEl) el._fbWork = workEl;
+        el._fbOn = show; // поле включено галочкой (рамка может быть скрыта)
         // Сначала поле, потом рамка: сторона у них одна и та же.
         const rect = applyFieldArea(container, el._fbBlock, true, el._fbWork);
+        el.style.display = show && rect ? 'block' : 'none';
         if (!rect) return el; // зона ещё не разложена
-        el.style.display = 'block';
         el.style.width = rect.side + 'px';
         el.style.height = rect.side + 'px';
         el.style.left = rect.left + 'px';
@@ -616,21 +616,27 @@
         return el;
     }
 
-    // Скрыть рамку; если передан рабочий элемент — вернуть ему всю зону.
+    // Снять поле совсем (режим закрыт): рамка скрыта, рабочему элементу возвращена
+    // вся зона. Галочка «Показывать границы» сюда не ведёт — она лишь прячет рамку.
     function hideFieldBorder(container, workEl) {
         const el = container && container.querySelector ? container.querySelector('#' + FIELD_BORDER_ID) : null;
-        if (el) el.style.display = 'none';
+        if (el) {
+            el.style.display = 'none';
+            el._fbOn = null;
+        }
         if (workEl) applyFieldArea(container, el ? el._fbBlock : null, false, workEl);
     }
 
     // Пересчёт при смене размера окна (поворот экрана, F11, панели браузера).
+    // Поле пересчитывается и со скрытой рамкой (_fbOn === true): геометрия от галочки
+    // не зависит.
     if (typeof global.addEventListener === 'function') {
         global.addEventListener('resize', function () {
             const list = document.querySelectorAll('#' + FIELD_BORDER_ID);
             for (let i = 0; i < list.length; i++) {
                 const el = list[i];
-                if (el.style.display === 'none' || !el.parentElement) continue;
-                updateFieldBorder(el.parentElement, el._fbBlock, true, el._fbWork);
+                if (!el.parentElement || el._fbOn === null) continue;
+                updateFieldBorder(el.parentElement, el._fbBlock, el._fbOn !== false, el._fbWork);
             }
         });
     }

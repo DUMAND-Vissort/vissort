@@ -266,6 +266,7 @@ test.describe('Reading — player.html', () => {
 
     // Плоский сценарий (без узлов) не имеет инспектора узла: галочка «🖼 Показывать
     // границы рабочего поля» живёт в окне генератора и уходит в params.showFieldBorder.
+    // Галочка прячет только рамку: рабочее поле при снятой галочке то же.
     test('плоский сценарий: showFieldBorder в params управляет рамкой поля', async ({ page }) => {
         const frame = async (flag) => {
             await page.evaluate((f) => {
@@ -279,12 +280,52 @@ test.describe('Reading — player.html', () => {
             await page.waitForTimeout(250);
             return page.evaluate(() => {
                 const b = document.getElementById('field-border');
-                return b ? b.style.display : 'absent';
+                const vp = document.getElementById('reading-viewport');
+                const vr = vp.getBoundingClientRect();
+                return {
+                    frame: b ? b.style.display : 'absent',
+                    w: Math.round(vr.width),
+                    h: Math.round(vr.height)
+                };
             });
         };
-        expect(await frame(undefined), 'без параметра границы включены').toBe('block');
-        expect(await frame(false), 'снятая галочка убирает рамку').toBe('none');
-        expect(await frame(true), 'включённая галочка возвращает рамку').toBe('block');
+        const on = await frame(undefined);
+        expect(on.frame, 'без параметра границы включены').toBe('block');
+        const off = await frame(false);
+        expect(off.frame, 'снятая галочка убирает рамку').toBe('none');
+        expect([off.w, off.h], 'поле со скрытой рамкой — прежний квадрат').toEqual([
+            on.w,
+            on.h
+        ]);
+        expect(off.h, 'поле по-прежнему квадрат').toBe(off.w);
+        expect((await frame(true)).frame, 'включённая галочка возвращает рамку').toBe('block');
+    });
+
+    // Абзацы отделяются пустой строкой (запрос владельца 29.12.2026): отступ между
+    // абзацами равен одной строке текста — так же, как пустая строка в начале.
+    test('абзацы отделяются пустой строкой', async ({ page }) => {
+        await page.evaluate(() => {
+            window.PlayerReadingMode.start({
+                mode: 'flat',
+                text: 'Первый абзац книги.\nВторой абзац книги.',
+                textColor: { r: 0, g: 0, b: 0 }
+            });
+        });
+        await page.waitForTimeout(250);
+        const gap = await page.evaluate(() => {
+            const cnt = document.getElementById('reading-content');
+            const pars = cnt.querySelectorAll('p[data-read="1"]');
+            const a = pars[0] ? pars[0].getBoundingClientRect() : null;
+            const b = pars[1] ? pars[1].getBoundingClientRect() : null;
+            return {
+                count: pars.length,
+                gap: a && b ? Math.round(b.top - a.bottom) : -1,
+                lineH: Math.round(parseFloat(getComputedStyle(cnt).lineHeight) || 0)
+            };
+        });
+        expect(gap.count, 'оба абзаца отрисованы').toBe(2);
+        expect(gap.gap, 'между абзацами есть отступ').toBeGreaterThan(0);
+        expect(Math.abs(gap.gap - gap.lineH), 'отступ = одна строка текста').toBeLessThanOrEqual(2);
     });
 
     // Запрос владельца 29.12.2026: ширина текста в процентах от ширины рабочего поля —
