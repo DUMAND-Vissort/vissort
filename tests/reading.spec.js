@@ -264,6 +264,29 @@ test.describe('Reading — player.html', () => {
         ).toBeLessThanOrEqual(2);
     });
 
+    // Плоский сценарий (без узлов) не имеет инспектора узла: галочка «🖼 Показывать
+    // границы рабочего поля» живёт в окне генератора и уходит в params.showFieldBorder.
+    test('плоский сценарий: showFieldBorder в params управляет рамкой поля', async ({ page }) => {
+        const frame = async (flag) => {
+            await page.evaluate((f) => {
+                window.PlayerReadingMode.start({
+                    mode: 'flat',
+                    text: 'Первое предложение. Второе предложение.',
+                    textColor: { r: 0, g: 0, b: 0 },
+                    showFieldBorder: f
+                });
+            }, flag);
+            await page.waitForTimeout(250);
+            return page.evaluate(() => {
+                const b = document.getElementById('field-border');
+                return b ? b.style.display : 'absent';
+            });
+        };
+        expect(await frame(undefined), 'без параметра границы включены').toBe('block');
+        expect(await frame(false), 'снятая галочка убирает рамку').toBe('none');
+        expect(await frame(true), 'включённая галочка возвращает рамку').toBe('block');
+    });
+
     // Запрос владельца 29.12.2026: в тексте книг из интернета остаются HTML-коды
     // (`<ul><a name="3"></a><h2>`) — снимаются и при импорте, и при показе текста.
     test('HTML-коды книги снимаются — в ядре и в области чтения', async ({ page }) => {

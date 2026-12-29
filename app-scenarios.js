@@ -764,6 +764,7 @@ function loadGraph(file) {
                     if (node.duration === undefined) node.duration = 60000;
                     if (node.autoSaveBookmark === undefined) node.autoSaveBookmark = true;
                     if (node.continueFromBookmark === undefined) node.continueFromBookmark = true;
+                    if (node.showFieldBorder === undefined) node.showFieldBorder = true;
                 }
                 if (node.nodeType === 'COMPARE') {
                     if (!node.compareMode) node.compareMode = 'direction';

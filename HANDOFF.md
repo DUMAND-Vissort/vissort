@@ -232,6 +232,20 @@
 > при показе — `app-player.js` (`readStart`, ▶ редактора) и `player-reading-mode.js` (`start`, плеер пациента),
 > чтобы чистились и книги, загруженные раньше. Тест: `tests/reading.spec.js` → «HTML-коды книги снимаются — в
 > ядре и в области чтения». Прогон: `npx playwright test` — **103 passed / 2 skipped** (105 тестов).
+>
+> **Чтение: границы рабочего поля в плоском сценарии (29.12.2026):** вопрос владельца был — в плоском
+> сценарии (без узлов) галочки «🖼 Показывать границы рабочего поля» негде было снять, а код считал поле
+> включённым по умолчанию. Решение владельца: добавить галочку в настройки самого сценария, по умолчанию
+> включена. Сделано: чек-бокс `#gen-reading-field-border` в окне генератора «Режимы» → «Чтение»
+> (`admin.html` и `clinic.html`, одинаковый блок), `buildModeParamsFromUI` (`app-generator.js`) пишет
+> `params.showFieldBorder`; перенос в узел — `modeParamsToReadingNode` (`node.showFieldBorder =
+> modeParams.showFieldBorder !== false`), новый узел «Чтение» — `showFieldBorder: true` в `createNewNode`
+> (`app-editor.js`), нормализация старых сценариев — `normalizeNode` (`app-scenarios.js`). Плеер уже читал
+> этот параметр (`player-reading-mode.js` → `applyReadingField`, `player-graph.js`). Тесты:
+> `tests/reading.spec.js` → «плоский сценарий: showFieldBorder в params управляет рамкой поля»,
+> `tests/editor.spec.js` → «генератор: галочка «Показывать границы рабочего поля» → params.showFieldBorder».
+> Прогон: `npx playwright test` — **105 passed / 2 skipped** (107 тестов), `npm run lint` — 0 errors
+> (224 warnings), `npm run test:node` — 47 pass / 0 fail.
 
 ---
 

@@ -1437,4 +1437,25 @@ test.describe('Границы рабочего поля — admin.html', () => {
         expect(errors, 'без исключений на странице').toEqual([]);
         await page.click('#btn-stop-player');
     });
+
+    // Плоский сценарий (без узлов) не имеет инспектора узла — галочка границ живёт
+    // в окне генератора («Режимы» → Чтение) и уходит в params.showFieldBorder.
+    test('генератор: галочка «Показывать границы рабочего поля» → params.showFieldBorder', async ({
+        page
+    }) => {
+        const out = await page.evaluate(() => {
+            const tt = document.getElementById('gen-training-type');
+            const cb = document.getElementById('gen-reading-field-border');
+            if (!tt || !cb) return { ui: false };
+            tt.value = 'reading';
+            const def = window.AppGenerator.buildModeParamsFromUI().showFieldBorder;
+            cb.checked = false;
+            const off = window.AppGenerator.buildModeParamsFromUI().showFieldBorder;
+            cb.checked = true;
+            return { ui: true, def, off };
+        });
+        expect(out.ui, 'галочка есть в окне генератора').toBe(true);
+        expect(out.def, 'по умолчанию границы включены').toBe(true);
+        expect(out.off, 'снятая галочка уходит в params').toBe(false);
+    });
 });
