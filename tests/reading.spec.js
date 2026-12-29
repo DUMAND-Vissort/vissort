@@ -264,6 +264,41 @@ test.describe('Reading — player.html', () => {
         ).toBeLessThanOrEqual(2);
     });
 
+    // Запрос владельца 29.12.2026: в тексте книг из интернета остаются HTML-коды
+    // (`<ul><a name="3"></a><h2>`) — снимаются и при импорте, и при показе текста.
+    test('HTML-коды книги снимаются — в ядре и в области чтения', async ({ page }) => {
+        const plain = await page.evaluate(() => {
+            const s = window.VissortCore.stripHtml;
+            return {
+                tags: s('<ul><a name="3"></a><h2>Глава 1</h2><li>Пункт</li></ul>Текст&nbsp;дальше'),
+                escaped: s('&lt;p&gt;Абзац&lt;/p&gt;'),
+                math: s('a < b и c > d')
+            };
+        });
+        expect(plain.tags, 'теги сняты, сущности развёрнуты').toBe(
+            'Глава 1\nПункт\n\nТекст дальше'
+        );
+        expect(plain.escaped.trim(), 'спрятанные &lt;p&gt; — тоже теги').toBe('Абзац');
+        expect(plain.math, 'сравнение «a < b» в тексте цело').toBe('a < b и c > d');
+
+        await page.evaluate(() => {
+            window.PlayerReadingMode.start({
+                text: '<ul><a name="3"></a><h2>Глава</h2><li>Строка списка</li></ul>Тело&nbsp;текста.',
+                textColor: { r: 0, g: 0, b: 0 }
+            });
+        });
+        const shown = await page.evaluate(() => {
+            const c = document.getElementById('reading-content');
+            return {
+                text: c ? c.textContent : '',
+                pars: c ? Array.from(c.querySelectorAll('p')).map((p) => p.textContent) : []
+            };
+        });
+        expect(shown.text, 'в области чтения нет угловых скобок разметки').not.toContain('<');
+        expect(shown.pars, 'строка списка стала абзацем').toContain('Строка списка');
+        expect(shown.pars, 'текст абзаца сохранён').toContain('Тело текста.');
+    });
+
     test('toolbar чтения видим при активном чтении', async ({ page }) => {
         await page.waitForFunction(
             () => {

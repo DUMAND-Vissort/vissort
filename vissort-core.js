@@ -406,6 +406,42 @@
         d.textContent = str;
         return d.innerHTML;
     }
+
+    // Текст книги без HTML-разметки (запрос владельца 29.12.2026): в .txt/.epub/.fb2
+    // из интернета внутри текста остаются коды вроде `<ul><a name="3"></a><h2>`.
+    // Порядок: сначала `&lt;`/`&gt;` (в книгах так прячут теги), затем снимаются блоки
+    // script/style и комментарии, `</p>`/`<br>` дают перенос строки (абзац), потом
+    // снимаются все остальные теги, и только затем разворачиваются прочие сущности.
+    // Тег — только `<` + имя/слэш/`!`/`?`, поэтому «a < b и c > d» в тексте цело.
+    function stripHtml(text) {
+        let t = String(text == null ? '' : text);
+        if (t.indexOf('<') === -1 && t.indexOf('&') === -1) return t;
+        t = t.replace(/&lt;/gi, '<').replace(/&gt;/gi, '>');
+        t = t
+            .replace(/<(script|style)[\s\S]*?<\/\1\s*>/gi, ' ')
+            .replace(/<!--[\s\S]*?-->/g, ' ')
+            .replace(/<br\s*\/?>/gi, '\n')
+            .replace(
+                /<\/(p|div|li|h[1-6]|tr|ul|ol|table|section|article|blockquote|title|subtitle)\s*>/gi,
+                '\n'
+            )
+            .replace(/<[a-zA-Z/!?][^>]*>/g, '');
+        t = t
+            .replace(/&nbsp;/gi, ' ')
+            .replace(/&quot;/gi, '"')
+            .replace(/&apos;|&#39;/gi, "'")
+            .replace(/&mdash;/gi, '\u2014')
+            .replace(/&ndash;/gi, '\u2013')
+            .replace(/&hellip;/gi, '\u2026')
+            .replace(/&laquo;/gi, '\u00AB')
+            .replace(/&raquo;/gi, '\u00BB')
+            .replace(/&ldquo;/gi, '\u201C')
+            .replace(/&rdquo;/gi, '\u201D')
+            .replace(/&#(\d+);/g, (m, d) => String.fromCharCode(parseInt(d, 10)))
+            .replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCharCode(parseInt(h, 16)))
+            .replace(/&amp;/gi, '&');
+        return t;
+    }
     function getThreshold(size) {
         switch (size) {
             case 4:
@@ -916,6 +952,7 @@
         getStimulusSVG: getStimulusSVG,
         // utils
         escapeHtml: escapeHtml,
+        stripHtml: stripHtml,
         getThreshold: getThreshold,
         randomDirection: randomDirection,
         hashCode: hashCode,

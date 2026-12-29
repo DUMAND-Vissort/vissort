@@ -307,7 +307,12 @@ async function handleBookPickerFileUpload(file) {
     if (f) f.textContent = '⏳ Загрузка: ' + file.name;
     try {
         const text = await parseReadingFile(file);
-        const clean = (text || '')
+        // HTML-коды (`<ul><a name="3"></a><h2>`) из .txt/.epub/.fb2 снимаем сразу —
+        // в книге хранится чистый текст.
+        const stripped = window.VissortCore && window.VissortCore.stripHtml
+            ? window.VissortCore.stripHtml(text || '')
+            : text || '';
+        const clean = stripped
             .replace(/\r\n/g, '\n')
             .replace(/\n{3,}/g, '\n\n')
             .trim();

@@ -1029,7 +1029,10 @@
                 return;
             }
             const esc = VC.escapeHtml || ((s) => String(s));
-            const pars = readText(node)
+            // HTML-коды в тексте книги (`<ul><a name="3"></a><h2>`) снимаются до разбивки
+            // на абзацы — в том числе у книг, загруженных до чистки при импорте.
+            const rawText = readText(node);
+            const pars = (VC.stripHtml ? VC.stripHtml(rawText) : rawText)
                 .split(/\n+/)
                 .map((s) => s.trim())
                 .filter((s) => s.length > 0);

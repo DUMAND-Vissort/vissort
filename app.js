@@ -1318,7 +1318,12 @@ function init() {
             if (readingFileName) readingFileName.textContent = '⏳ Загрузка: ' + f.name;
             try {
                 const t = await parseReadingFile(f);
-                const clean = (t || '')
+                // HTML-коды (`<ul><a name="3"></a><h2>`) вычищаем до записи в поле.
+                const stripped =
+                    window.VissortCore && window.VissortCore.stripHtml
+                        ? window.VissortCore.stripHtml(t || '')
+                        : t || '';
+                const clean = stripped
                     .replace(/\r\n/g, '\n')
                     .replace(/\n{3,}/g, '\n\n')
                     .trim();

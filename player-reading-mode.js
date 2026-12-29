@@ -145,11 +145,15 @@
         var PS = _PS();
         var p = opts || {};
         var text = p.text || '';
+        var esc = (global.VissortCore && global.VissortCore.escapeHtml) || function (s) { return s; };
+        // HTML-коды в тексте книги (`<ul><a name="3"></a><h2>`) снимаются до разбивки
+        // на абзацы — в том числе у книг, загруженных до чистки при импорте.
+        var strip = (global.VissortCore && global.VissortCore.stripHtml) || function (s) { return s; };
+        text = strip(text);
         var pars = text.split(/\n+/).map(function (x) { return x.trim(); }).filter(function (x) { return x.length > 0; });
         var cnt = _cnt();
         if (!cnt) return;
 
-        var esc = (global.VissortCore && global.VissortCore.escapeHtml) || function (s) { return s; };
         // Пустая строка в начале текста (запрос владельца 29.12.2026): первая строка
         // не уходит под кнопки панели чтения. Отступ абзаца снят — пустая строка
         // ровно в одну строку текста.
