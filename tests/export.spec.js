@@ -1,7 +1,8 @@
-// Выгрузка облачных списков в Excel (admin.html): кнопки «⬇ Пользователи» и «⬇ Сценарии».
-// Проверяем: кнопки в шапке, скачивание .xlsx (профили и сценарии из REST),
-// содержимое листа (заголовки + строки), уведомление при пустом облаке,
-// а также новую раскладку шапки — скрытая вторая строка и порядок «Открыть → Сохранить».
+// Выгрузка облачных списков в Excel (admin.html): кнопки «⬇ Пользователи», «⬇ Сценарии»,
+// «⬇ Результаты». Проверяем: кнопки в шапке, скачивание .xlsx (профили, сценарии,
+// результаты тренировок одной таблицей с Email и ФИО), содержимое листа (заголовки + строки),
+// уведомление при пустом облаке, а также новую раскладку шапки — скрытая вторая строка
+// и порядок «Открыть → Сохранить».
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 
@@ -18,6 +19,28 @@ const SCENARIOS = [
         updated_at: '2026-01-04T10:00:00Z',
         created_by: 'u-1',
         params: { graph: { nodes: [{ id: 'n1' }] } }
+    }
+];
+const RESULTS = [
+    {
+        id: 'r-1',
+        user_id: 'u-1',
+        session_id: 'sess-1',
+        node_id: 'user_single',
+        response_time_ms: 850,
+        is_correct: true,
+        distance_m: 0.35,
+        created_at: '2026-01-05T10:00:00Z'
+    },
+    {
+        id: 'r-2',
+        user_id: 'u-2',
+        session_id: 'sess-2',
+        node_id: 'user_compare',
+        response_time_ms: null,
+        is_correct: false,
+        distance_m: null,
+        created_at: '2026-01-06T11:30:00Z'
     }
 ];
 
@@ -72,7 +95,7 @@ async function mockAdminLogin(page) {
     );
 }
 
-async function mockCloud(page, { users = USERS, scenarios = SCENARIOS } = {}) {
+async function mockCloud(page, { users = USERS, scenarios = SCENARIOS, results = RESULTS } = {}) {
     // Общая заглушка — раньше конкретных (Playwright берёт последний совпавший маршрут).
     await page.route('**/rest/v1/**', (route) =>
         route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) })
@@ -82,6 +105,9 @@ async function mockCloud(page, { users = USERS, scenarios = SCENARIOS } = {}) {
     );
     await page.route('**/rest/v1/scenarios**', (route) =>
         route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(scenarios) })
+    );
+    await page.route('**/rest/v1/test_results**', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(results) })
     );
 }
 
@@ -103,9 +129,10 @@ test.describe('Экспорт списков в Excel — admin.html', () => {
         await page.waitForSelector('#main-layout', { state: 'visible', timeout: 20000 });
     });
 
-    test('кнопки «Пользователи» и «Сценарии» видны в шапке', async ({ page }) => {
+    test('кнопки «Пользователи», «Сценарии» и «Результаты» видны в шапке', async ({ page }) => {
         await expect(page.locator('#btn-export-users')).toBeVisible();
         await expect(page.locator('#btn-export-scenarios')).toBeVisible();
+        await expect(page.locator('#btn-export-results')).toBeVisible();
     });
 
     test('вторая строка шапки (Диоптрии/Возраст) скрыта', async ({ page }) => {
@@ -144,6 +171,44 @@ test.describe('Экспорт списков в Excel — admin.html', () => {
         expect(xml).toContain('Сценарий «А»');
         expect(xml).toContain('single');
         expect(xml).toContain('{&quot;graph&quot;:{&quot;nodes&quot;:[{&quot;id&quot;:&quot;n1&quot;}]}}');
+    });
+
+    test('«Результаты» → .xlsx: все результаты одной таблицей с Email и ФИО', async ({ page }) => {
+        const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-export-results')]);
+        expect(download.suggestedFilename()).toMatch(/^Результаты_\d{4}-\d{2}-\d{2}\.xlsx$/);
+        const xml = await readSheetXml(page, download);
+        // Заголовки объединённой таблицы
+        expect(xml).toContain('Дата и время');
+        expect(xml).toContain('Email');
+        expect(xml).toContain('ФИО');
+        expect(xml).toContain('Сессия');
+        expect(xml).toContain('Узел');
+        expect(xml).toContain('Время реакции (мс)');
+        expect(xml).toContain('Верно');
+        expect(xml).toContain('Дистанция (м)');
+        // Строки двух разных пользователей с подставленными Email/ФИО
+        expect(xml).toContain('a@test.ru');
+        expect(xml).toContain('Иван Иванов');
+        expect(xml).toContain('user_single');
+        expect(xml).toContain('b@test.ru');
+        expect(xml).toContain('Пётр Петров');
+        expect(xml).toContain('user_compare');
+        // 1 заголовок + 2 записи
+        expect(xml).toContain('<row r="3">');
+        expect(xml).not.toContain('<row r="4">');
+    });
+
+    test('«Результаты» при пустом облаке → уведомление, файл не скачивается', async ({ page }) => {
+        await mockCloud(page, { results: [] });
+        await page.reload();
+        await page.waitForSelector('#main-layout', { state: 'visible', timeout: 20000 });
+        let downloaded = false;
+        page.on('download', () => (downloaded = true));
+        await page.click('#btn-export-results');
+        await expect(page.locator('#vissort-dialog')).toBeVisible();
+        await expect(page.locator('#vd-msg')).toContainText('нет результатов тренировок');
+        await page.click('#vd-ok');
+        expect(downloaded, 'файл не должен скачиваться').toBe(false);
     });
 
     test('пустое облако → уведомление, файл не скачивается', async ({ page }) => {

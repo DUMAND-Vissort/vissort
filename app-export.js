@@ -1,8 +1,8 @@
 /* app-export.js — выгрузка облачных списков в Excel (.xlsx)
  * Экспорт: window.AppExport
- * Зависимости: window.Data (fetchCloudUsers/fetchCloudScenarios), window.VissortCore
- *              (xlsxFiles/xlsxObjectsToRows), JSZip, VissortDialog, VLog
- * Кнопки в шапке: #btn-export-users, #btn-export-scenarios.
+ * Зависимости: window.Data (fetchCloudUsers/fetchCloudScenarios/fetchCloudResults),
+ *              window.VissortCore (xlsxFiles/xlsxObjectsToRows), JSZip, VissortDialog, VLog
+ * Кнопки в шапке: #btn-export-users, #btn-export-scenarios, #btn-export-results.
  */
 (function () {
     'use strict';
@@ -28,8 +28,52 @@
         id: 'ID',
         params: 'Параметры (JSON)'
     };
+    const RESULT_HEADERS = {
+        created_at: 'Дата и время',
+        email: 'Email',
+        full_name: 'ФИО',
+        session_id: 'Сессия',
+        node_id: 'Узел',
+        response_time_ms: 'Время реакции (мс)',
+        is_correct: 'Верно',
+        distance_m: 'Дистанция (м)',
+        id: 'ID',
+        user_id: 'ID пользователя'
+    };
     const USER_KEYS = ['email', 'full_name', 'role', 'created_at', 'updated_at', 'id'];
     const SCENARIO_KEYS = ['name', 'training_type', 'created_at', 'updated_at', 'created_by', 'id', 'params'];
+    const RESULT_KEYS = [
+        'created_at',
+        'email',
+        'full_name',
+        'session_id',
+        'node_id',
+        'response_time_ms',
+        'is_correct',
+        'distance_m',
+        'id',
+        'user_id'
+    ];
+
+    // Объединённая таблица результатов: к каждой записи добавляются Email и ФИО владельца.
+    function mergeResults(results, users) {
+        const byId = new Map();
+        (users || []).forEach((u) => {
+            if (u && u.id) byId.set(String(u.id), u);
+        });
+        return (results || []).map((r) => {
+            const u = byId.get(String(r && r.user_id)) || {};
+            const out = {
+                created_at: r.created_at,
+                email: u.email != null ? u.email : r.email != null ? r.email : '',
+                full_name: u.full_name != null ? u.full_name : r.full_name != null ? r.full_name : ''
+            };
+            Object.keys(r).forEach((k) => {
+                if (!Object.prototype.hasOwnProperty.call(out, k)) out[k] = r[k];
+            });
+            return out;
+        });
+    }
 
     // Состав столбцов: сначала известные поля в своём порядке, затем незнакомые из данных.
     function columnsFor(rows, preferred, headers) {
@@ -99,10 +143,11 @@
             btn.textContent = '⏳';
         }
         try {
-            if (!window.Data || !window.Data[opts.fetchName]) {
+            const fetchFn = opts.rows || (window.Data && window.Data[opts.fetchName]);
+            if (typeof fetchFn !== 'function') {
                 throw new Error('Слой данных не загружен');
             }
-            const rows = await window.Data[opts.fetchName]();
+            const rows = await fetchFn();
             if (!rows.length) {
                 notify(opts.emptyText);
                 return 0;
@@ -148,16 +193,39 @@
         });
     }
 
+    // Результаты тренировок всех пользователей одной таблицей (+ Email и ФИО из профилей).
+    function exportResults() {
+        return exportList({
+            buttonId: 'btn-export-results',
+            rows: async () => {
+                const [results, users] = await Promise.all([
+                    window.Data.fetchCloudResults(),
+                    window.Data.fetchCloudUsers()
+                ]);
+                return mergeResults(results, users);
+            },
+            preferred: RESULT_KEYS,
+            headers: RESULT_HEADERS,
+            sheetName: 'Результаты',
+            filePrefix: 'Результаты',
+            emptyText: 'В облаке нет результатов тренировок'
+        });
+    }
+
     function init() {
         const bu = document.getElementById('btn-export-users');
         if (bu) bu.addEventListener('click', exportUsers);
         const bs = document.getElementById('btn-export-scenarios');
         if (bs) bs.addEventListener('click', exportScenarios);
+        const br = document.getElementById('btn-export-results');
+        if (br) br.addEventListener('click', exportResults);
     }
 
     window.AppExport = {
         exportUsers: exportUsers,
         exportScenarios: exportScenarios,
+        exportResults: exportResults,
+        mergeResults: mergeResults,
         toXlsxBlob: toXlsxBlob,
         columnsFor: columnsFor,
         downloadBlob: downloadBlob

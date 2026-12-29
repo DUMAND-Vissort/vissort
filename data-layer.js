@@ -761,6 +761,10 @@
         const rows = await sbFetch('scenarios?select=*&order=updated_at.desc');
         return Array.isArray(rows) ? rows : [];
     };
+    Data.fetchCloudResults = async () => {
+        const rows = await sbFetch('test_results?select=*&order=created_at.desc');
+        return Array.isArray(rows) ? rows : [];
+    };
 
     // ---------- НАЗНАЧЕНИЯ ----------
     Data.getAssignments = async () => {

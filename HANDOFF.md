@@ -328,6 +328,22 @@
 > скрыт, порядок 📚 → 💾, `.xlsx` профилей и сценариев с проверкой листа через JSZip, пустое облако).
 > Прогон: `npx playwright test` — **115 passed / 2 skipped** (117 тестов), `npm run lint` — 0 errors
 > (224 warnings), `npm run test:node` — 59 pass / 0 fail.
+>
+> **Шапка админки: кнопка «⬇ Результаты» — все результаты тренировок одной таблицей (29.12.2026):**
+> запрос владельца — «создай кнопку "Результаты": при нажатии скачиваются результаты тренировок всех
+> пользователей в виде объединённой таблицы excel». `admin.html`: третья кнопка в `section-files` —
+> `#btn-export-results` «⬇ Результаты» (title: «Скачать результаты тренировок всех пользователей из облака»).
+> `data-layer.js`: `Data.fetchCloudResults()` → `test_results?select=*&order=created_at.desc`. `app-export.js`:
+> `AppExport.exportResults()` — параллельно тянет `test_results` и `profiles`, `mergeResults(results, users)`
+> подставляет к каждой записи `email` и `full_name` по `user_id` (незнакомые поля сохраняются как есть),
+> лист «Результаты», файл `Результаты_YYYY-MM-DD.xlsx`. Столбцы: Дата и время, Email, ФИО, Сессия, Узел,
+> Время реакции (мс), Верно, Дистанция (м), ID, ID пользователя (+ всё остальное из `test_results` в конец).
+> `exportList` принимает `rows` (своя функция загрузки) вместо `fetchName` — общий механизм тот же:
+> блокировка кнопки ⏳, уведомление при пустом облаке («В облаке нет результатов тренировок») и при ошибке.
+> Тесты: `tests/export.spec.js` +2 (всего 8): `.xlsx` результатов с подставленными Email/ФИО двух разных
+> пользователей, пустое облако; в мок добавлен `rest/v1/test_results`.
+> Прогон: `npx playwright test` — **117 passed / 2 skipped** (119 тестов), `npm run lint` — 0 errors
+> (224 warnings), `npm run test:node` — 59 pass / 0 fail.
 
 ---
 
