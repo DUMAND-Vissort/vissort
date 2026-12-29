@@ -772,10 +772,10 @@
         html += `<label>Дистанция чтения (м)</label><input type="number" id="inp-reading-distance" value="${(node.readingDistance || state.readingDistance || 1).toFixed(1)}" min="0.1" max="20" step="0.1">`;
         html += `<label>Цвет текста</label><input type="color" id="inp-reading-text-color" value="${rgbToHex(node.readingTextColor?.r, node.readingTextColor?.g, node.readingTextColor?.b)}">`;
         // Межстрочный интервал — множитель CSS line-height (1.5 — как было по умолчанию);
-        // межзнаковый — множитель шага между знаками: 1.0 = как обычно, k → (k−1)·font-size.
+        // межзнаковый — десятые доли кегля (обычная шкала трекинга): 1.0 → 0.1em … 5.0 → 0.5em.
         // Оба диапазона 1.0–5.0 с шагом 0.5 (запрос владельца 29.12.2026).
         html += `<label>Межстрочный интервал (1.0–5.0)</label><input type="number" id="inp-reading-line-height" value="${(node.readingLineHeight || 1.5).toFixed(1)}" min="1" max="5" step="0.5">`;
-        html += `<label>Межзнаковый интервал (1.0–5.0)</label><input type="number" id="inp-reading-letter-spacing" value="${(node.readingLetterSpacing || 1.0).toFixed(1)}" min="1" max="5" step="0.5">`;
+        html += `<label>Межзнаковый интервал (1.0–5.0 = 0.1–0.5 кегля)</label><input type="number" id="inp-reading-letter-spacing" value="${(node.readingLetterSpacing || 1.0).toFixed(1)}" min="1" max="5" step="0.5">`;
         // Границы рабочего поля чтения: текст книги живёт в том же квадрате, что стимул
         // «Определения» (сторона = высота зоны минус панель листания), а не во всей зоне.
         // Рисует ▶ редактора (VissortCore.updateFieldBorder), снятая галочка — без поля.

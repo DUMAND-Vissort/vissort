@@ -196,7 +196,72 @@ test.describe('Reading — player.html', () => {
             };
         });
         expect(spacing.line, 'межстрочный интервал из сценария (2.0)').toBe(2);
-        expect(spacing.letter, 'межзнаковый интервал из сценария (1.5 → 0.5·font-size)').toBe(0.5);
+        expect(spacing.letter, 'межзнаковый интервал из сценария (1.5 → 0.15 кегля)').toBe(0.15);
+    });
+
+    // Запрос владельца 29.12.2026: рабочее поле (квадрат над панелью листания) и в
+    // плеере пациента, как в ▶ редактора; плюс пустая строка в начале текста.
+    test('рабочее поле чтения — квадрат над панелью листания, текст с пустой строки', async ({
+        page
+    }) => {
+        await page.waitForFunction(
+            () => {
+                const b = document.getElementById('btn-player');
+                return b && !b.disabled;
+            },
+            { timeout: 15000 }
+        );
+
+        await page.click('#btn-player');
+
+        await page.waitForFunction(
+            () => {
+                const v = document.getElementById('reading-viewport');
+                return v && getComputedStyle(v).display === 'block';
+            },
+            { timeout: 15000 }
+        );
+
+        const read = await page.evaluate(() => {
+            const b = document.getElementById('field-border');
+            const zone = document.getElementById('stim-display');
+            const vp = document.getElementById('reading-viewport');
+            const tb = document.getElementById('reading-toolbar');
+            const cnt = document.getElementById('reading-content');
+            const zr = zone.getBoundingClientRect();
+            const vr = vp.getBoundingClientRect();
+            const br = b ? b.getBoundingClientRect() : null;
+            const tr = tb.getBoundingClientRect();
+            return {
+                frame: b ? b.style.display : 'absent',
+                frameZ: b ? parseInt(b.style.zIndex || '0', 10) : 0,
+                w: Math.round(vr.width),
+                h: Math.round(vr.height),
+                fw: br ? Math.round(br.width) : 0,
+                fh: br ? Math.round(br.height) : 0,
+                top: Math.round(vr.top - zr.top),
+                aboveToolbar: Math.round(tr.top - vr.bottom),
+                zoneW: Math.round(zr.width),
+                firstBlank: (cnt.querySelector('p')?.textContent || '').trim() === '',
+                firstLine: Math.round(cnt.querySelector('p')?.getBoundingClientRect().height || 0),
+                lineH: Math.round(parseFloat(getComputedStyle(cnt).lineHeight) || 0)
+            };
+        });
+
+        expect(read.frame, 'рамка рабочего поля видна').toBe('block');
+        expect(read.h, 'поле чтения — квадрат').toBe(read.w);
+        expect([read.fw, read.fh], 'рамка совпадает с полем').toEqual([read.w, read.h]);
+        expect(read.frameZ, 'рамка поверх текста').toBeGreaterThan(10);
+        expect(read.top, 'поле прижато к верху зоны').toBe(0);
+        expect(read.aboveToolbar, 'поле заканчивается над панелью листания').toBeGreaterThanOrEqual(
+            -2
+        );
+        expect(read.w, 'поле уже зоны').toBeLessThanOrEqual(read.zoneW);
+        expect(read.firstBlank, 'первая строка текста пустая').toBe(true);
+        expect(
+            Math.abs(read.firstLine - read.lineH),
+            'пустая строка ровно в одну строку текста'
+        ).toBeLessThanOrEqual(2);
     });
 
     test('toolbar чтения видим при активном чтении', async ({ page }) => {

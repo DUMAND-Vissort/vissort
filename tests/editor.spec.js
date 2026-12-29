@@ -922,7 +922,8 @@ test.describe('Воспроизведение чтения — admin.html', () =
         await page.waitForFunction(
             () => {
                 const s = window.AppPlayer?.getReadingState?.();
-                return s && s.visible && s.paragraphs === 2;
+                // 2 абзаца книги + пустая строка в начале текста.
+                return s && s.visible && s.paragraphs === 3;
             },
             { timeout: 10000 }
         );
@@ -930,6 +931,11 @@ test.describe('Воспроизведение чтения — admin.html', () =
             const cnt = document.getElementById('reading-content');
             return {
                 text: cnt.textContent,
+                // Пустая строка в начале текста (запрос владельца 29.12.2026): первый
+                // абзац пуст и занимает ровно одну строку.
+                firstBlank: (cnt.querySelector('p')?.textContent || '').trim() === '',
+                firstLine: Math.round(cnt.querySelector('p')?.getBoundingClientRect().height || 0),
+                lineH: Math.round(parseFloat(getComputedStyle(cnt).lineHeight) || 0),
                 align: getComputedStyle(cnt).textAlign,
                 alignP: getComputedStyle(cnt.querySelector('p') || cnt).textAlign,
                 hyphens: getComputedStyle(cnt).hyphens,
@@ -956,6 +962,11 @@ test.describe('Воспроизведение чтения — admin.html', () =
             };
         });
         expect(read.text, 'текст книги из node.bookId').toContain('Первый абзац книги.');
+        expect(read.firstBlank, 'первая строка текста пустая').toBe(true);
+        expect(
+            Math.abs(read.firstLine - read.lineH),
+            'пустая строка ровно в одну строку текста'
+        ).toBeLessThanOrEqual(2);
         expect(read.font).toContain('Arial');
         expect(read.weight).toBe('bold');
         expect(
@@ -978,8 +989,8 @@ test.describe('Воспроизведение чтения — admin.html', () =
         expect(read.lineRatio, 'межстрочный интервал узла (2.5)').toBe(2.5);
         expect(
             read.letterRatio,
-            'межзнаковый интервал узла (2.0 → 1·font-size между знаками)'
-        ).toBe(1);
+            'межзнаковый интервал узла (2.0 → 0.2 кегля между знаками)'
+        ).toBe(0.2);
 
         // Время показа вышло — чтение закрылось и ▶ пошёл по связи к «Стимулу».
         await page.waitForFunction((sid) => window.AppPlayer.getState()?.nodeId === sid, ids.stimId, {
@@ -1032,7 +1043,8 @@ test.describe('Воспроизведение чтения — admin.html', () =
         await page.waitForFunction(
             () => {
                 const s = window.AppPlayer?.getReadingState?.();
-                return s && s.visible && s.paragraphs === 1;
+                // 1 абзац + пустая строка в начале текста.
+                return s && s.visible && s.paragraphs === 2;
             },
             { timeout: 10000 }
         );
@@ -1103,7 +1115,8 @@ test.describe('Воспроизведение чтения — admin.html', () =
         await page.waitForFunction(
             () => {
                 const s = window.AppPlayer?.getReadingState?.();
-                return s && s.visible && s.paragraphs === 90 && s.totalPages > 1;
+                // 90 абзацев + пустая строка в начале текста.
+                return s && s.visible && s.paragraphs === 91 && s.totalPages > 1;
             },
             null,
             { timeout: 10000 }
@@ -1244,7 +1257,8 @@ test.describe('Воспроизведение чтения — admin.html', () =
         await page.waitForFunction(
             () => {
                 const s = window.AppPlayer?.getReadingState?.();
-                return s && s.visible && s.paragraphs === 90;
+                // 90 абзацев + пустая строка в начале текста.
+                return s && s.visible && s.paragraphs === 91;
             },
             null,
             { timeout: 10000 }

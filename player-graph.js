@@ -984,6 +984,9 @@
             readingFontWeight: node.readingFontWeight || 'normal',
             readingLineHeight: node.readingLineHeight || 1.5,
             readingLetterSpacing: node.readingLetterSpacing || 1.0,
+            // Границы рабочего поля чтения (квадрат над панелью листания) — как в ▶
+            // редактора: галочка узла «🖼 Показывать границы рабочего поля».
+            showFieldBorder: node.showFieldBorder !== false,
             acuity: node.readingAcuity || 1.0,
             distance: dCalc,
             duration: node.duration || 60000,

@@ -11,6 +11,9 @@
     function _tb() { return _el('reading-toolbar'); }
     function _PS() { return global.PlayerState; }
 
+    // Включено ли рабочее поле у текущего чтения (нужно пересчёту при resize окна).
+    var _lastFieldOn = true;
+
     var _callbacks = {
         onFinish: function () {},
         onChangeAcuity: function (delta) {}
@@ -30,12 +33,12 @@
             ? "'Sivtsev', 'Segoe UI', sans-serif"
             : "'" + safe + "', 'Segoe UI', Tahoma, sans-serif";
         cnt.style.fontWeight = p.readingFontWeight || 'normal';
-        // Межстрочный интервал (множитель line-height) и межзнаковый (множитель шага
-        // между знаками: 1.0 = как обычно, k → (k−1)·font-size в em) — из узла «Чтение».
+        // Межстрочный интервал (множитель line-height) и межзнаковый (десятые доли
+        // кегля: 1.0 → 0.1em … 5.0 → 0.5em) — из узла «Чтение» / параметров сценария.
         var lh = p.readingLineHeight || 1.5;
         var ls = p.readingLetterSpacing || 1.0;
         cnt.style.lineHeight = String(lh);
-        cnt.style.letterSpacing = Math.round((ls - 1) * 100) / 100 + 'em';
+        cnt.style.letterSpacing = Math.round(ls * 10) / 100 + 'em';
     }
 
     function setupReadingColumns() {
@@ -112,6 +115,30 @@
         if (global.PlayerReading) global.PlayerReading.stopDynamicBg();
     }
 
+    // Рабочее поле чтения — тот же квадрат, что у «Определения»/«Сравнения»
+    // (VissortCore.updateFieldBorder: высота зоны минус блок ответов), но рабочий
+    // элемент здесь сам #reading-viewport: текст книги живёт в поле, а не во всей
+    // зоне. Блок ответов чтения — панель листания #reading-toolbar.
+    // Галочка узла «🖼 Показывать границы рабочего поля» (showFieldBorder)
+    // работает как в других режимах: снята — текст снова на всю зону.
+    function applyReadingField(p) {
+        var VC = global.VissortCore || {};
+        var zone = _el('stim-display'), vp = _vp(), cnt = _cnt(), tb = _tb();
+        if (!zone || !vp || !VC.updateFieldBorder) return;
+        var on = !p || p.showFieldBorder !== false;
+        _lastFieldOn = on;
+        VC.updateFieldBorder(zone, tb || _el('response-buttons'), on, vp);
+        // У поля чтения своя прокрутка по страницам: ядро ставит overflow:hidden.
+        vp.style.overflowX = 'auto';
+        vp.style.overflowY = 'hidden';
+        // Рамка поля (у ядра z-index 4) должна быть видна поверх текста (z-index 10).
+        var fb = zone.querySelector('#field-border');
+        if (fb) fb.style.zIndex = '12';
+        // Панель листания стоит ниже поля: нижний отступ «под панель» нужен только
+        // когда поле выключено и текст занимает всю зону.
+        if (cnt && cnt.style) cnt.style.paddingBottom = on ? '20px' : '';
+    }
+
     // ==================== Старт / Финиш ====================
     // opts: { text, textColor, bgMode, ..., fontFamily, fontWeight, acuity, distance, duration, mode }
     function start(opts) {
@@ -123,7 +150,11 @@
         if (!cnt) return;
 
         var esc = (global.VissortCore && global.VissortCore.escapeHtml) || function (s) { return s; };
-        cnt.innerHTML = pars.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('');
+        // Пустая строка в начале текста (запрос владельца 29.12.2026): первая строка
+        // не уходит под кнопки панели чтения. Отступ абзаца снят — пустая строка
+        // ровно в одну строку текста.
+        cnt.innerHTML = '<p style="margin:0"><br></p>' +
+            pars.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('');
         cnt.style.color = p.textColor
             ? 'rgb(' + p.textColor.r + ',' + p.textColor.g + ',' + p.textColor.b + ')'
             : '#000';
@@ -146,6 +177,11 @@
         cnt.style.opacity = '1';
 
         applyReadingFont(p);
+        // Панель листания и рабочее поле — до разбивки на страницы: колонки и
+        // страницы считаются от ширины поля (квадрат над панелью).
+        var tb = _tb();
+        if (tb) tb.style.display = 'flex';
+        applyReadingField(p);
         setupReadingColumns();
 
         var dCalc = p.distance || 1;
@@ -158,9 +194,6 @@
             PS.readingPage = 0;
             scrollReadingToPage(0);
         }, 80);
-
-        var tb = _tb();
-        if (tb) tb.style.display = 'flex';
 
         // Таймер на duration — только для графа
         if (p.duration > 0) {
@@ -183,8 +216,18 @@
     function hideDOM() {
         var tb = _tb(), vp = _vp(), cnt = _cnt();
         if (tb) tb.style.display = 'none';
-        if (vp) vp.style.display = 'none';
-        if (cnt) cnt.innerHTML = '';
+        if (vp) {
+            vp.style.display = 'none';
+            vp.scrollLeft = 0;
+            // Рабочее поле чтения снимаем: рамку и геометрию #reading-viewport
+            // вернёт следующий шаг плеера или следующий узел графа.
+            var VC = global.VissortCore || {};
+            if (VC.hideFieldBorder) VC.hideFieldBorder(_el('stim-display'), vp);
+        }
+        if (cnt) {
+            cnt.innerHTML = '';
+            cnt.style.paddingBottom = '';
+        }
         var stimDisplay = _el('stim');
         if (stimDisplay) stimDisplay.style.display = '';
         stopReadingDynamicBg();
@@ -192,6 +235,23 @@
 
     function finish() {
         hideDOM();
+    }
+
+    // Смена размера окна (F11, поворот экрана, панели браузера): ядро заново
+    // вписывает #reading-viewport в квадрат поля, но возвращает ему overflow:hidden —
+    // чтению нужна прокрутка по страницам, поэтому поле и колонки пересчитываем сами.
+    if (global.addEventListener) {
+        global.addEventListener('resize', function () {
+            var vp = _vp();
+            if (!vp || vp.style.display !== 'block') return;
+            applyReadingField({ showFieldBorder: _lastFieldOn });
+            setupReadingColumns();
+            var PS = _PS();
+            if (PS) {
+                PS.readingTotalPages = calcReadingTotalPages();
+                scrollReadingToPage(PS.readingPage || 0);
+            }
+        });
     }
 
     // ==================== События ====================
@@ -250,6 +310,7 @@
         scrollReadingToPage: scrollReadingToPage,
         calcReadingTotalPages: calcReadingTotalPages,
         applyReadingFont: applyReadingFont,
+        applyReadingField: applyReadingField,
         setupReadingColumns: setupReadingColumns,
         applyReadingBackground: applyReadingBackground,
         startReadingDynamicBg: startReadingDynamicBg,
