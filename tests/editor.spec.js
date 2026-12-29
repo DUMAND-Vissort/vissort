@@ -792,10 +792,42 @@ test.describe('«Применить» у узла «Чтение» — admin.htm
         });
         await page.waitForTimeout(300);
 
+        // Межстрочный / межзнаковый интервал: диапазон 1.0–5.0 с шагом 0.5,
+        // значения по умолчанию — 1.5 и 1.0.
+        const fields = await page.evaluate(() => {
+            const grab = (fid) => {
+                const el = document.getElementById(fid);
+                return el ? { value: el.value, min: el.min, max: el.max, step: el.step } : null;
+            };
+            const n = window.AppState.nodes[0];
+            return {
+                lh: grab('inp-reading-line-height'),
+                ls: grab('inp-reading-letter-spacing'),
+                defLh: n.readingLineHeight,
+                defLs: n.readingLetterSpacing
+            };
+        });
+        expect(fields.lh, 'поле межстрочного интервала: 1.0–5.0, шаг 0.5, по умолчанию 1.5').toEqual({
+            value: '1.5',
+            min: '1',
+            max: '5',
+            step: '0.5'
+        });
+        expect(fields.ls, 'поле межзнакового интервала: 1.0–5.0, шаг 0.5, по умолчанию 1.0').toEqual({
+            value: '1.0',
+            min: '1',
+            max: '5',
+            step: '0.5'
+        });
+        expect(fields.defLh).toBe(1.5);
+        expect(fields.defLs).toBe(1);
+
         await page.fill('#inp-reading-font', 'Arial');
         await page.check('#inp-reading-bold');
         await page.selectOption('#inp-reading-acuity', '0.5');
         await page.fill('#inp-reading-distance', '2');
+        await page.fill('#inp-reading-line-height', '2.5');
+        await page.fill('#inp-reading-letter-spacing', '2');
         await page.selectOption('#inp-reading-bg-mode', 'split');
         await page.fill('#inp-rd-split-left-width', '30');
         await page.fill('#inp-reading-duration', '45');
@@ -811,6 +843,8 @@ test.describe('«Применить» у узла «Чтение» — admin.htm
                 weight: n.readingFontWeight,
                 acuity: n.readingAcuity,
                 distance: n.readingDistance,
+                lineHeight: n.readingLineHeight,
+                letterSpacing: n.readingLetterSpacing,
                 bgMode: n.readingBgMode,
                 splitLeft: n.readingSplitLeftWidthPercent,
                 duration: n.duration,
@@ -823,6 +857,8 @@ test.describe('«Применить» у узла «Чтение» — admin.htm
         expect(node.weight).toBe('bold');
         expect(node.acuity).toBe(0.5);
         expect(node.distance).toBe(2);
+        expect(node.lineHeight, 'межстрочный интервал 2.5').toBe(2.5);
+        expect(node.letterSpacing, 'межзнаковый интервал 2.0').toBe(2);
         expect(node.bgMode).toBe('split');
         expect(node.splitLeft).toBe(30);
         expect(node.duration, '45 с → 45000 мс').toBe(45000);
@@ -865,6 +901,8 @@ test.describe('Воспроизведение чтения — admin.html', () =
             rd.readingFontWeight = 'bold';
             rd.readingAcuity = 0.5;
             rd.readingDistance = 2;
+            rd.readingLineHeight = 2.5;
+            rd.readingLetterSpacing = 2.0;
             rd.readingTextColor = { r: 10, g: 20, b: 30 };
             rd.readingBgMode = 'solid';
             rd.readingBgColor = { r: 5, g: 6, b: 7 };
@@ -901,6 +939,12 @@ test.describe('Воспроизведение чтения — admin.html', () =
                             parseFloat(getComputedStyle(cnt).fontSize)) *
                             100
                     ) / 100,
+                letterRatio:
+                    Math.round(
+                        (parseFloat(getComputedStyle(cnt).letterSpacing) /
+                            parseFloat(getComputedStyle(cnt).fontSize)) *
+                            100
+                    ) / 100,
                 font: cnt.style.fontFamily,
                 weight: cnt.style.fontWeight,
                 fontSize: cnt.style.fontSize,
@@ -931,7 +975,11 @@ test.describe('Воспроизведение чтения — admin.html', () =
         expect(read.align, 'текст чтения по ширине').toBe('justify');
         expect(read.alignP, 'абзацы чтения по ширине').toBe('justify');
         expect(read.hyphens, 'переносы слов включены').toBe('auto');
-        expect(read.lineRatio, 'межстрочный интервал 1,5').toBe(1.5);
+        expect(read.lineRatio, 'межстрочный интервал узла (2.5)').toBe(2.5);
+        expect(
+            read.letterRatio,
+            'межзнаковый интервал узла (2.0 → 1·font-size между знаками)'
+        ).toBe(1);
 
         // Время показа вышло — чтение закрылось и ▶ пошёл по связи к «Стимулу».
         await page.waitForFunction((sid) => window.AppPlayer.getState()?.nodeId === sid, ids.stimId, {

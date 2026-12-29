@@ -59,6 +59,8 @@ async function mockUserLogin(page) {
                 bgMode: 'solid',
                 bgColor: { r: 255, g: 255, b: 255 },
                 readingDistance: 1,
+                readingLineHeight: 2,
+                readingLetterSpacing: 1.5,
                 ppi: 96,
                 duration: 600000,
                 isActive: true
@@ -184,6 +186,17 @@ test.describe('Reading — player.html', () => {
             await page.evaluate(() => getComputedStyle(document.getElementById('reading-content')).hyphens),
             'переносы слов включены'
         ).toBe('auto');
+        // Межстрочный и межзнаковый интервал из параметров сценария (множители).
+        const spacing = await page.evaluate(() => {
+            const cs = getComputedStyle(document.getElementById('reading-content'));
+            const fs = parseFloat(cs.fontSize);
+            return {
+                line: Math.round((parseFloat(cs.lineHeight) / fs) * 100) / 100,
+                letter: Math.round((parseFloat(cs.letterSpacing) / fs) * 100) / 100
+            };
+        });
+        expect(spacing.line, 'межстрочный интервал из сценария (2.0)').toBe(2);
+        expect(spacing.letter, 'межзнаковый интервал из сценария (1.5 → 0.5·font-size)').toBe(0.5);
     });
 
     test('toolbar чтения видим при активном чтении', async ({ page }) => {

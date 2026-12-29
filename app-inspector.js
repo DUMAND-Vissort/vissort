@@ -771,6 +771,11 @@
         html += `<label>Острота зрения V</label><select id="inp-reading-acuity">${acOpts}</select>`;
         html += `<label>Дистанция чтения (м)</label><input type="number" id="inp-reading-distance" value="${(node.readingDistance || state.readingDistance || 1).toFixed(1)}" min="0.1" max="20" step="0.1">`;
         html += `<label>Цвет текста</label><input type="color" id="inp-reading-text-color" value="${rgbToHex(node.readingTextColor?.r, node.readingTextColor?.g, node.readingTextColor?.b)}">`;
+        // Межстрочный интервал — множитель CSS line-height (1.5 — как было по умолчанию);
+        // межзнаковый — множитель шага между знаками: 1.0 = как обычно, k → (k−1)·font-size.
+        // Оба диапазона 1.0–5.0 с шагом 0.5 (запрос владельца 29.12.2026).
+        html += `<label>Межстрочный интервал (1.0–5.0)</label><input type="number" id="inp-reading-line-height" value="${(node.readingLineHeight || 1.5).toFixed(1)}" min="1" max="5" step="0.5">`;
+        html += `<label>Межзнаковый интервал (1.0–5.0)</label><input type="number" id="inp-reading-letter-spacing" value="${(node.readingLetterSpacing || 1.0).toFixed(1)}" min="1" max="5" step="0.5">`;
         // Границы рабочего поля чтения: текст книги живёт в том же квадрате, что стимул
         // «Определения» (сторона = высота зоны минус панель листания), а не во всей зоне.
         // Рисует ▶ редактора (VissortCore.updateFieldBorder), снятая галочка — без поля.
@@ -926,6 +931,10 @@
         if (v('inp-reading-acuity')) node.readingAcuity = num('inp-reading-acuity', node.readingAcuity || 1.0, 0.1, 1.0);
         if (v('inp-reading-distance')) node.readingDistance = num('inp-reading-distance', node.readingDistance || 1, 0.1, 20);
         if (v('inp-reading-text-color')) node.readingTextColor = hexToRgb(v('inp-reading-text-color').value);
+        // Межстрочный / межзнаковый интервал: диапазон 1.0–5.0, шаг 0.5 (как в поле ввода).
+        const half = (id, def) => Math.round(num(id, def, 1, 5) * 2) / 2;
+        if (v('inp-reading-line-height')) node.readingLineHeight = half('inp-reading-line-height', node.readingLineHeight || 1.5);
+        if (v('inp-reading-letter-spacing')) node.readingLetterSpacing = half('inp-reading-letter-spacing', node.readingLetterSpacing || 1.0);
         if (v('inp-reading-bg-mode')) node.readingBgMode = v('inp-reading-bg-mode').value;
         if (v('inp-rd-bg-color')) node.readingBgColor = hexToRgb(v('inp-rd-bg-color').value);
         if (v('inp-rd-split-left-width')) node.readingSplitLeftWidthPercent = num('inp-rd-split-left-width', 50, 0, 100);

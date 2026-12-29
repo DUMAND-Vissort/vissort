@@ -186,6 +186,20 @@
 > существующих тестах: `tests/editor.spec.js` (▶ «Чтение» — `justify` у текста и абзаца, `hyphens: auto`, межстрочный
 > 1,5), `tests/reading.spec.js` (текст из сценария — `justify` + `hyphens: auto`). Прогон:
 > `tests/reading.spec.js tests/editor.spec.js` — 22 passed / 1 skipped.
+>
+> **Межстрочный и межзнаковый интервал чтения (29.12.2026):** запрос владельца — «окошко задания значения
+> межстрочного интервала в диапазоне 1.0–5.0 с шагом 0.5» и такое же «межзнакового». В инспекторе «Чтение»
+> (`app-inspector.js`, секция «Отображение») два поля: `#inp-reading-line-height` → `node.readingLineHeight`
+> (по умолчанию 1.5 — множитель CSS `line-height`) и `#inp-reading-letter-spacing` → `node.readingLetterSpacing`
+> (по умолчанию 1.0 = «как обычно»; множитель шага между знаками: `letter-spacing = (k − 1)em`, т.е. 2.0 —
+> между знаками добавляется один размер шрифта; `em` масштабируется вместе с размером по остроте). «💾 Применить»
+> клампит 1.0…5.0 и округляет к шагу 0.5. Применение: `applyReadingFontForNode` (`app.js` — редактор и ▶
+> редактора через `app-player.js`), `PlayerReadingMode.applyReadingFont` (`player-reading-mode.js` — плеер
+> пациента, параметры из узла через `player-graph.js`, у плоского сценария — из его `params`). Дефолты узла —
+> `app-editor.js` (`createNewNode`) и `app-generator.js` (`modeParamsToReadingNode`), нормализация старых
+> сценариев — `app-scenarios.js`. Тесты: `tests/editor.spec.js` («Применить» — диапазон/шаг/дефолты полей плюс
+> сохранение 2.5 и 2.0; ▶ «Чтение» — межстрочный 2.5 и межзнаковый 1·font-size), `tests/reading.spec.js`
+> (сценарий — 2.0 и 0.5·font-size). Прогон: `npx playwright test` — **101 passed / 2 skipped** (103 теста).
 
 ---
 

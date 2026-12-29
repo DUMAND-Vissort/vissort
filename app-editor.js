@@ -142,6 +142,7 @@
                 width: 200, height: 180, name: 'Чтение', bookId: null, bookName: '',
                 continueFromBookmark: true, autoSaveBookmark: true, readingFontFamily: 'Segoe UI',
                 readingFontWeight: 'normal', readingAcuity: 1.0, readingDistance: state.readingDistance || 1,
+                readingLineHeight: 1.5, readingLetterSpacing: 1.0,
                 readingPPI: state.screenPPI || 96, readingTextColor: { r: 0, g: 0, b: 0 },
                 readingBgMode: 'solid', readingBgColor: { r: 255, g: 255, b: 255 },
                 readingSplitLeftWidthPercent: 50, readingSplitLeftColor: { r: 0, g: 0, b: 0 },

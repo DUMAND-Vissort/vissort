@@ -429,6 +429,8 @@
         node.name = 'Чтение';
         node.readingFontFamily = 'Segoe UI';
         node.readingAcuity = modeParams.startAcuity || 1.0;
+        node.readingLineHeight = modeParams.lineHeight || 1.5;
+        node.readingLetterSpacing = modeParams.letterSpacing || 1.0;
         node.readingDistance = modeParams.readingDistance || state.readingDistance || 1;
         node.readingPPI = state.screenPPI || 96;
         node.readingTextColor = modeParams.textColor || { r: 0, g: 0, b: 0 };

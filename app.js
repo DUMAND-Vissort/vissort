@@ -540,6 +540,13 @@ function applyReadingFontForNode(node) {
             ? `'Sivtsev', 'Segoe UI', sans-serif`
             : `'${safe}', 'Segoe UI', Tahoma, sans-serif`;
     readingContentEl.style.fontWeight = node.readingFontWeight || 'normal';
+    // Межстрочный интервал (множитель line-height, 1.0–5.0, шаг 0.5) и межзнаковый
+    // (множитель шага между знаками: 1.0 = как обычно, k → (k−1)·font-size, в em —
+    // масштабируется вместе с размером по остроте зрения).
+    const lh = node.readingLineHeight || 1.5;
+    const ls = node.readingLetterSpacing || 1.0;
+    readingContentEl.style.lineHeight = String(lh);
+    readingContentEl.style.letterSpacing = Math.round((ls - 1) * 100) / 100 + 'em';
 }
 function setupReadingColumns() {
     if (!readingViewportEl || !readingContentEl) return;

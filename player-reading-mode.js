@@ -30,6 +30,12 @@
             ? "'Sivtsev', 'Segoe UI', sans-serif"
             : "'" + safe + "', 'Segoe UI', Tahoma, sans-serif";
         cnt.style.fontWeight = p.readingFontWeight || 'normal';
+        // Межстрочный интервал (множитель line-height) и межзнаковый (множитель шага
+        // между знаками: 1.0 = как обычно, k → (k−1)·font-size в em) — из узла «Чтение».
+        var lh = p.readingLineHeight || 1.5;
+        var ls = p.readingLetterSpacing || 1.0;
+        cnt.style.lineHeight = String(lh);
+        cnt.style.letterSpacing = Math.round((ls - 1) * 100) / 100 + 'em';
     }
 
     function setupReadingColumns() {

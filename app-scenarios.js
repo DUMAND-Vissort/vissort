@@ -749,6 +749,8 @@ function loadGraph(file) {
                     if (node.readingFontFamily === undefined) node.readingFontFamily = 'Segoe UI';
                     if (node.readingFontWeight === undefined) node.readingFontWeight = 'normal';
                     if (node.readingAcuity === undefined) node.readingAcuity = 1.0;
+                    if (node.readingLineHeight === undefined) node.readingLineHeight = 1.5;
+                    if (node.readingLetterSpacing === undefined) node.readingLetterSpacing = 1.0;
                     if (node.readingDistance === undefined) node.readingDistance = readingDistance || 1;
                     if (node.readingPPI === undefined) node.readingPPI = screenPPI || 96;
                     if (node.readingTextColor === undefined) node.readingTextColor = { r: 0, g: 0, b: 0 };

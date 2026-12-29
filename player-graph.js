@@ -982,6 +982,8 @@
             dynamicLoop: node.readingDynamicLoop,
             readingFontFamily: node.readingFontFamily || 'Segoe UI',
             readingFontWeight: node.readingFontWeight || 'normal',
+            readingLineHeight: node.readingLineHeight || 1.5,
+            readingLetterSpacing: node.readingLetterSpacing || 1.0,
             acuity: node.readingAcuity || 1.0,
             distance: dCalc,
             duration: node.duration || 60000,
