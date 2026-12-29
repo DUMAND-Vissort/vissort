@@ -1,0 +1,161 @@
+// Выгрузка облачных списков в Excel (admin.html): кнопки «⬇ Пользователи» и «⬇ Сценарии».
+// Проверяем: кнопки в шапке, скачивание .xlsx (профили и сценарии из REST),
+// содержимое листа (заголовки + строки), уведомление при пустом облаке,
+// а также новую раскладку шапки — скрытая вторая строка и порядок «Открыть → Сохранить».
+import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
+
+const USERS = [
+    { id: 'u-1', email: 'a@test.ru', full_name: 'Иван Иванов', role: 'doctor', created_at: '2026-01-01' },
+    { id: 'u-2', email: 'b@test.ru', full_name: 'Пётр Петров', role: 'user', created_at: '2026-01-02' }
+];
+const SCENARIOS = [
+    {
+        id: 'sc-1',
+        name: 'Сценарий «А»',
+        training_type: 'single',
+        created_at: '2026-01-03T10:00:00Z',
+        updated_at: '2026-01-04T10:00:00Z',
+        created_by: 'u-1',
+        params: { graph: { nodes: [{ id: 'n1' }] } }
+    }
+];
+
+async function mockAdminLogin(page) {
+    const fakeUser = {
+        id: '00000000-0000-0000-0000-000000000001',
+        aud: 'authenticated',
+        role: 'authenticated',
+        email: 'dumand@gmail.com',
+        email_confirmed_at: '2026-01-01T00:00:00Z',
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+        app_metadata: { provider: 'email', providers: ['email'] },
+        user_metadata: { full_name: 'Test Admin' }
+    };
+    const fakeSession = {
+        access_token: 'mock-access-token',
+        token_type: 'bearer',
+        expires_in: 3600,
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        refresh_token: 'mock-refresh-token',
+        user: fakeUser
+    };
+
+    await page.route('**/auth/v1/**', async (route) => {
+        const url = route.request().url();
+        if (url.includes('/user')) {
+            return route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify(fakeUser)
+            });
+        }
+        if (url.includes('/token') || url.includes('/session')) {
+            return route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify(fakeSession)
+            });
+        }
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) });
+    });
+
+    await page.addInitScript(
+        ([session]) => {
+            localStorage.setItem('sb-hzvypwdpdhsjzaclxmbm-auth-token', JSON.stringify(session));
+            const fp = 'test-fp';
+            sessionStorage.setItem('vissort_fp', fp);
+            localStorage.setItem('vissort_device_calib', JSON.stringify({ [fp]: { ppi: 96, focalLengthPx: 700 } }));
+        },
+        [fakeSession]
+    );
+}
+
+async function mockCloud(page, { users = USERS, scenarios = SCENARIOS } = {}) {
+    // Общая заглушка — раньше конкретных (Playwright берёт последний совпавший маршрут).
+    await page.route('**/rest/v1/**', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) })
+    );
+    await page.route('**/rest/v1/profiles**', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(users) })
+    );
+    await page.route('**/rest/v1/scenarios**', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(scenarios) })
+    );
+}
+
+// Распаковать скачанный .xlsx в браузере (JSZip подключён в admin.html) и вернуть sheet1.xml.
+async function readSheetXml(page, download) {
+    const filePath = await download.path();
+    const bytes = Array.from(fs.readFileSync(filePath));
+    return page.evaluate(async (arr) => {
+        const zip = await window.JSZip.loadAsync(new Uint8Array(arr));
+        return zip.file('xl/worksheets/sheet1.xml').async('string');
+    }, bytes);
+}
+
+test.describe('Экспорт списков в Excel — admin.html', () => {
+    test.beforeEach(async ({ page }) => {
+        await mockAdminLogin(page);
+        await mockCloud(page);
+        await page.goto('/admin.html');
+        await page.waitForSelector('#main-layout', { state: 'visible', timeout: 20000 });
+    });
+
+    test('кнопки «Пользователи» и «Сценарии» видны в шапке', async ({ page }) => {
+        await expect(page.locator('#btn-export-users')).toBeVisible();
+        await expect(page.locator('#btn-export-scenarios')).toBeVisible();
+    });
+
+    test('вторая строка шапки (Диоптрии/Возраст) скрыта', async ({ page }) => {
+        await expect(page.locator('#protocol-panel')).toBeHidden();
+    });
+
+    test('порядок в шапке: Открыть (Библиотека) → Сохранить', async ({ page }) => {
+        const open = await page.locator('#btn-library').boundingBox();
+        const save = await page.locator('#btn-save').boundingBox();
+        expect(open, 'кнопка Открыть на месте').not.toBeNull();
+        expect(save, 'кнопка Сохранить на месте').not.toBeNull();
+        expect(open.x, 'Открыть левее Сохранить').toBeLessThan(save.x);
+    });
+
+    test('«Пользователи» → .xlsx с профилями из облака', async ({ page }) => {
+        const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-export-users')]);
+        expect(download.suggestedFilename()).toMatch(/^Пользователи_\d{4}-\d{2}-\d{2}\.xlsx$/);
+        const xml = await readSheetXml(page, download);
+        expect(xml).toContain('Email');
+        expect(xml).toContain('ФИО');
+        expect(xml).toContain('Роль');
+        expect(xml).toContain('a@test.ru');
+        expect(xml).toContain('Иван Иванов');
+        expect(xml).toContain('b@test.ru');
+        // 1 заголовок + 2 строки данных
+        expect(xml).toContain('<row r="3">');
+        expect(xml).not.toContain('<row r="4">');
+    });
+
+    test('«Сценарии» → .xlsx с параметрами сценария (JSON)', async ({ page }) => {
+        const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-export-scenarios')]);
+        expect(download.suggestedFilename()).toMatch(/^Сценарии_\d{4}-\d{2}-\d{2}\.xlsx$/);
+        const xml = await readSheetXml(page, download);
+        expect(xml).toContain('Название');
+        expect(xml).toContain('Параметры (JSON)');
+        expect(xml).toContain('Сценарий «А»');
+        expect(xml).toContain('single');
+        expect(xml).toContain('{&quot;graph&quot;:{&quot;nodes&quot;:[{&quot;id&quot;:&quot;n1&quot;}]}}');
+    });
+
+    test('пустое облако → уведомление, файл не скачивается', async ({ page }) => {
+        await mockCloud(page, { users: [], scenarios: [] });
+        await page.reload();
+        await page.waitForSelector('#main-layout', { state: 'visible', timeout: 20000 });
+        let downloaded = false;
+        page.on('download', () => (downloaded = true));
+        await page.click('#btn-export-users');
+        await expect(page.locator('#vissort-dialog')).toBeVisible();
+        await expect(page.locator('#vd-msg')).toContainText('нет пользователей');
+        await page.click('#vd-ok');
+        expect(downloaded, 'файл не должен скачиваться').toBe(false);
+    });
+});

@@ -34,7 +34,7 @@
 **Базовое ядро всегда первым:** `vissort-logger.js` (VLog) → `vissort-env.js` (SUPABASE_URL/ANON_KEY/RELEASE) → `vissort-dialog.js` (VissortDialog) → `vissort-core.js` (VissortCore).
 
 ### 3.1 admin.html / clinic.html (sync, без defer)
-`logger → env → dialog → core → data-layer → voice → keepalive → app-state → vissort-stimulus → player-engine → app-player → app-editor → app-inspector → app-generator → app-scenarios → app-blink-camera → app-auth → app-utils → app.js → clinic.js (только clinic) → header-drag → vissort-ai-generator → inline installSyncUI`
+`logger → env → dialog → core → data-layer → voice → keepalive → app-state → vissort-stimulus → player-engine → app-player → app-editor → app-inspector → app-generator → app-scenarios → app-blink-camera → app-auth → app-utils → app.js → app-export.js (только admin) → clinic.js (только clinic) → header-drag → vissort-ai-generator → inline installSyncUI`
 
 `clinic.html` подключает ту же связку плеера (`vissort-stimulus → player-engine → app-player`): ▶ в клинике идёт через `AppPlayer`, как в админке. Превью-плеер `app-player-preview.js` удалён 23.12.2026 (мёртвый код: его `startPlayer` больше никто не звал с v11).
 
@@ -60,10 +60,10 @@
 | `vissort-logger.js` | `VLog` | логгер (no-op в проде, `?debug=1`) |
 | `vissort-env.js` | `VissortEnv` | `SUPABASE_URL`, `ANON_KEY`, `RELEASE` |
 | `vissort-dialog.js` | `VissortDialog` | `alert/confirm/prompt` (стилизованные, Promise) |
-| `vissort-core.js` | `VissortCore` | acuity/time/colors/phases/SVG/utils + `playDynamicStimulus` + `PHYSIO_SCALE`/`colorTable` (шкала D ↔ λ, LCA) |
+| `vissort-core.js` | `VissortCore` | acuity/time/colors/phases/SVG/utils + `playDynamicStimulus` + `PHYSIO_SCALE`/`colorTable` (шкала D ↔ λ, LCA) + сборка `.xlsx` (`xlsxFiles`/`xlsxObjectsToRows`) |
 | `vissort-stimulus.js` | `VissortStimulus` | свойства стимула: D → RGB, яркость/заливка, масштаб, кадр ЖС в момент t (`resolveFrame`/`resolveView`/`frameTiming`), сид узла, контраст; чисто, без DOM/таймеров |
 | `player-engine.js` | `PlayerEngine` | универсальный движок воспроизведения: программа (граф/плоский сценарий), показ/ЖС, серия, исход, ветвление, `pause/resume/stop/answer/getState`; хост даёт время, рендер и побочные эффекты. Для плеера пациента: `PHASE.WAIT` + особые узлы (`specialDone`), `hold()/replay()`, повтор по таймауту (`retryOnTimeout`), серия без ответов, хост-колбэки `canShow()`/`retryMs()`/`delay1`/`delay2Ms`/`seriesTotal` |
-| `data-layer.js` | `Data` | IndexedDB (9 stores) + Supabase REST + syncQueue (48 методов) |
+| `data-layer.js` | `Data` | IndexedDB (9 stores) + Supabase REST + syncQueue (50 методов; `fetchCloudUsers`/`fetchCloudScenarios` — прямая выгрузка из облака для Excel) |
 | `voice.js` | `Voice` | Web Speech + mp3-фразы (`say`, `sayKey`, `readText`…) |
 | `vissort-device.js` | `VissortDevice` | fingerprint + калибровка (`vissort_device_calib`) |
 | `vissort-onboarding.js` | `Onboarding` | мастер калибровки (PPI + камера) |
@@ -85,6 +85,7 @@
 | `app-blink-camera.js` | `AppBlinkCamera` | моргание (EAR) + камера редактора |
 | `app-auth.js` | `AppAuth` | Supabase auth + SW + `ADMIN_EMAILS` |
 | `app-utils.js` | `AppUtils` | утилиты + анимации редактора (дублируют PlayerAnimation) |
+| `app-export.js` | `AppExport` | выгрузка облачных списков в Excel: кнопки `#btn-export-users` / `#btn-export-scenarios` в шапке `admin.html` → `Data.fetchCloudUsers/fetchCloudScenarios` → `VissortCore.xlsxFiles` + `JSZip` → `.xlsx` |
 | `app.js` | `updateInspector`, `switchMode`, обёртки | bootstrap + `init()` + мосты |
 
 ### 4.3 Плеер (`player-*.js`, вход user/player)

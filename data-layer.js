@@ -752,6 +752,16 @@
     };
     Data.getUsersLocal = async () => idbGetAll(STORES.users);
 
+    // Прямая выгрузка из облака (без кэша и локальных слияний) — для экспорта в Excel.
+    Data.fetchCloudUsers = async () => {
+        const rows = await sbFetch('profiles?select=*&order=email.asc');
+        return Array.isArray(rows) ? rows : [];
+    };
+    Data.fetchCloudScenarios = async () => {
+        const rows = await sbFetch('scenarios?select=*&order=updated_at.desc');
+        return Array.isArray(rows) ? rows : [];
+    };
+
     // ---------- НАЗНАЧЕНИЯ ----------
     Data.getAssignments = async () => {
         if (isOnline() && currentUserId) {

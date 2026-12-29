@@ -303,6 +303,31 @@
 > прежний квадрат); `tests/editor.spec.js` — «▶ «Чтение»…» (рамки нет, поле и место те же).
 > Прогон: `npx playwright test` — **109 passed / 2 skipped** (111 тестов), `npm run lint` — 0 errors
 > (224 warnings), `npm run test:node` — 51 pass / 0 fail.
+>
+> **Шапка админки: «Открыть» перед «Сохранить», вторая строка скрыта, выгрузка списков в Excel (29.12.2026):**
+> три требования владельца. (1) `admin.html` — кнопка «Открыть файл (Библиотека)» 📚 (`#btn-library`) стоит
+> перед «Сохранить» 💾 (`#btn-save`); в `clinic.html` не менялось (там своя раскладка файлов). (2) Вторая строка
+> шапки — `#protocol-panel` («Диоптрии, Возраст, Тип, Время, Моргание») — скрыта в `admin.html` правилом
+> `#protocol-panel { display: none !important; }` в том же `<style>`-блоке, что и `#btn-open`; в `clinic.html`
+> панель осталась (это её единственная форма протокола, на ней держатся `tests/clinic.spec.js`). (3) Две кнопки
+> в шапке (`section-files`, `#btn-export-users` «⬇ Пользователи» и `#btn-export-scenarios` «⬇ Сценарии»):
+> новый модуль `app-export.js` (`window.AppExport`) берёт данные **напрямую из облака** —
+> `Data.fetchCloudUsers()` (`profiles?select=*&order=email.asc`) и `Data.fetchCloudScenarios()`
+> (`scenarios?select=*&order=updated_at.desc`) в `data-layer.js` (без кэша и локальных слияний), — собирает
+> книгу `.xlsx` и отдаёт файл `Пользователи_YYYY-MM-DD.xlsx` / `Сценарии_YYYY-MM-DD.xlsx`. Excel собирается
+> **без новых библиотек**: `VissortCore.xlsxFiles(sheetName, header, rows)` + `xlsxObjectsToRows` в
+> `vissort-core.js` пишут XML-части книги (`[Content_Types].xml`, `_rels/.rels`, `xl/workbook.xml`,
+> `xl/_rels/workbook.xml.rels`, `xl/styles.xml`, `xl/worksheets/sheet1.xml`), zip пакует уже подключённый
+> `jszip.min.js`; заголовки — жирным (`s=1`), строки — `inlineStr`, числа — числами, объекты (`params`) — JSON,
+> контрольные символы XML вырезаются, ширина столбцов 10…60, имя листа чистится под правила Excel.
+> Столбцы: известные поля по-русски (`email→Email`, `full_name→ФИО`, `role→Роль`, `name→Название`,
+> `training_type→Тип`, `created_at/updated_at→Создан/Обновлён`, `params→Параметры (JSON)`), незнакомые — как в
+> базе. Пустой ответ облака → уведомление `VissortDialog`, файл не создаётся; ошибка REST → уведомление с
+> текстом ошибки. `app-export.js` добавлен в `admin.html` (после `app.js`) и в precache `sw.js`. Тесты:
+> `tests/node/xlsx.test.mjs` (8 тестов ядра), `tests/export.spec.js` (6 тестов: кнопки видны, `#protocol-panel`
+> скрыт, порядок 📚 → 💾, `.xlsx` профилей и сценариев с проверкой листа через JSZip, пустое облако).
+> Прогон: `npx playwright test` — **115 passed / 2 skipped** (117 тестов), `npm run lint` — 0 errors
+> (224 warnings), `npm run test:node` — 59 pass / 0 fail.
 
 ---
 

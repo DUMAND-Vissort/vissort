@@ -1089,6 +1089,202 @@
         return { pct: p, page: F, width: tw, margin: m };
     }
 
+    // ==================== EXCEL (.xlsx) ====================
+    // Сборка книги Excel без внешних библиотек: возвращает карту «путь в архиве → XML».
+    // Упаковку в zip делает вызывающий код (JSZip в браузере: app-export.js).
+    // Ячейки — inline-строки (t="inlineStr"), числа — как есть, объекты/массивы — JSON.
+    const XLSX_CELL_MAX = 32767; // предел Excel на длину текста в ячейке
+    const XLSX_SHEET_MAX = 31; // предел Excel на длину имени листа
+
+    // Контрольные символы, запрещённые в XML 1.0, вырезаются; &, <, >, кавычки — экранируются.
+    function xlsxEsc(v) {
+        return String(v == null ? '' : v)
+            .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&apos;');
+    }
+
+    // Номер столбца (0 → A, 25 → Z, 26 → AA) — ссылки ячеек вида B7.
+    function xlsxColName(i) {
+        let n = Math.max(0, i | 0);
+        let s = '';
+        while (true) {
+            s = String.fromCharCode(65 + (n % 26)) + s;
+            n = Math.floor(n / 26) - 1;
+            if (n < 0) break;
+        }
+        return s;
+    }
+
+    function xlsxSheetName(name) {
+        let s = String(name == null ? '' : name).replace(/[\[\]\*\?\/\\:]/g, ' ').trim();
+        if (!s) s = 'Лист1';
+        return s.slice(0, XLSX_SHEET_MAX);
+    }
+
+    function xlsxCellValue(v) {
+        if (v == null) return { t: 'empty' };
+        if (typeof v === 'number' && Number.isFinite(v)) return { t: 'num', v: String(v) };
+        if (typeof v === 'boolean') return { t: 'bool', v: v ? '1' : '0' };
+        let s = typeof v === 'object' ? JSON.stringify(v) : String(v);
+        if (s.length > XLSX_CELL_MAX) s = s.slice(0, XLSX_CELL_MAX);
+        return { t: 'str', v: s };
+    }
+
+    function xlsxCellXml(ref, val, styleIdx) {
+        const st = styleIdx ? ' s="' + styleIdx + '"' : '';
+        if (val.t === 'num') return '<c r="' + ref + '"' + st + '><v>' + val.v + '</v></c>';
+        if (val.t === 'bool') return '<c r="' + ref + '"' + st + ' t="b"><v>' + val.v + '</v></c>';
+        if (val.t === 'str') {
+            return (
+                '<c r="' +
+                ref +
+                '"' +
+                st +
+                ' t="inlineStr"><is><t xml:space="preserve">' +
+                xlsxEsc(val.v) +
+                '</t></is></c>'
+            );
+        }
+        return st ? '<c r="' + ref + '"' + st + '/>' : '';
+    }
+
+    // xlsxFiles(sheetName, header, rows) → { '[Content_Types].xml', '_rels/.rels', ... }
+    // header — массив заголовков (жирная первая строка), rows — массив массивов значений.
+    function xlsxFiles(sheetName, header, rows) {
+        const head = Array.isArray(header) ? header : [];
+        const body = Array.isArray(rows) ? rows : [];
+        const colCount = Math.max(
+            head.length,
+            body.reduce((m, r) => Math.max(m, Array.isArray(r) ? r.length : 0), 0)
+        );
+
+        // Ширина столбцов: по самому длинному значению, 10…60 символов.
+        const widths = [];
+        for (let c = 0; c < colCount; c++) {
+            let w = 10;
+            const scan = (v) => {
+                const s = v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+                w = Math.max(w, Math.min(60, s.length + 2));
+            };
+            if (head[c] != null) scan(head[c]);
+            for (const r of body) if (Array.isArray(r) && r[c] != null) scan(r[c]);
+            widths.push(w);
+        }
+
+        let sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+        sheet += '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">';
+        if (colCount > 0) {
+            sheet += '<dimension ref="A1:' + xlsxColName(colCount - 1) + (body.length + 1) + '"/>';
+            sheet += '<cols>';
+            for (let c = 0; c < colCount; c++) {
+                sheet +=
+                    '<col min="' + (c + 1) + '" max="' + (c + 1) + '" width="' + widths[c] + '" customWidth="1"/>';
+            }
+            sheet += '</cols>';
+        }
+        sheet += '<sheetData>';
+        if (colCount > 0) {
+            let hrow = '<row r="1">';
+            for (let c = 0; c < colCount; c++) {
+                hrow += xlsxCellXml(xlsxColName(c) + '1', xlsxCellValue(head[c] == null ? '' : head[c]), 1);
+            }
+            hrow += '</row>';
+            sheet += hrow;
+        }
+        body.forEach((r, ri) => {
+            const rn = ri + 2;
+            let row = '<row r="' + rn + '">';
+            for (let c = 0; c < colCount; c++) {
+                const v = Array.isArray(r) ? r[c] : null;
+                const val = xlsxCellValue(v);
+                if (val.t !== 'empty') row += xlsxCellXml(xlsxColName(c) + rn, val, 0);
+            }
+            row += '</row>';
+            sheet += row;
+        });
+        sheet += '</sheetData></worksheet>';
+
+        const workbook =
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+            '<sheets><sheet name="' +
+            xlsxEsc(xlsxSheetName(sheetName)) +
+            '" sheetId="1" r:id="rId1"/></sheets>' +
+            '</workbook>';
+
+        const styles =
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+            '<fonts count="2">' +
+            '<font><sz val="11"/><name val="Calibri"/></font>' +
+            '<font><b/><sz val="11"/><name val="Calibri"/></font>' +
+            '</fonts>' +
+            '<fills count="2">' +
+            '<fill><patternFill patternType="none"/></fill>' +
+            '<fill><patternFill patternType="gray125"/></fill>' +
+            '</fills>' +
+            '<borders count="1"><border/></borders>' +
+            '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+            '<cellXfs count="2">' +
+            '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+            '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
+            '</cellXfs>' +
+            '</styleSheet>';
+
+        const contentTypes =
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+            '<Default Extension="xml" ContentType="application/xml"/>' +
+            '<Override PartName="/xl/workbook.xml" ' +
+            'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+            '<Override PartName="/xl/worksheets/sheet1.xml" ' +
+            'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+            '<Override PartName="/xl/styles.xml" ' +
+            'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+            '</Types>';
+
+        const rootRels =
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+            '<Relationship Id="rId1" ' +
+            'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" ' +
+            'Target="xl/workbook.xml"/>' +
+            '</Relationships>';
+
+        const workbookRels =
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+            '<Relationship Id="rId1" ' +
+            'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" ' +
+            'Target="worksheets/sheet1.xml"/>' +
+            '<Relationship Id="rId2" ' +
+            'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" ' +
+            'Target="styles.xml"/>' +
+            '</Relationships>';
+
+        return {
+            '[Content_Types].xml': contentTypes,
+            '_rels/.rels': rootRels,
+            'xl/workbook.xml': workbook,
+            'xl/_rels/workbook.xml.rels': workbookRels,
+            'xl/styles.xml': styles,
+            'xl/worksheets/sheet1.xml': sheet
+        };
+    }
+
+    // Строки для xlsxFiles из массива объектов: keys — порядок и состав столбцов,
+    // отсутствующее поле даёт пустую ячейку (значение берётся как есть, объекты → JSON).
+    function xlsxObjectsToRows(rows, keys) {
+        const ks = Array.isArray(keys) ? keys : [];
+        return (Array.isArray(rows) ? rows : []).map((r) => ks.map((k) => (r && k in r ? r[k] : null)));
+    }
+
     // ==================== EXPORT ====================
     global.VissortCore = {
         // constants
@@ -1154,7 +1350,12 @@
         READ_TEXT_WIDTH_MAX: READ_TEXT_WIDTH_MAX,
         READ_TEXT_WIDTH_STEP: READ_TEXT_WIDTH_STEP,
         readingTextWidthPct: readingTextWidthPct,
-        readingColumns: readingColumns
+        readingColumns: readingColumns,
+        // выгрузка в Excel (.xlsx): XML-части книги, zip собирает app-export.js
+        xlsxColName: xlsxColName,
+        xlsxSheetName: xlsxSheetName,
+        xlsxFiles: xlsxFiles,
+        xlsxObjectsToRows: xlsxObjectsToRows
     };
 
     VLog.log('[VissortCore] installed. Functions:', Object.keys(global.VissortCore).length);

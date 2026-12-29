@@ -1609,6 +1609,8 @@
             }
             /* §vissort-tree: скрыть Открыть (импорт — в Библиотеке) */
             #btn-open { display: none !important; }
+            /* вторая строка шапки (Диоптрии, Возраст, Тип, Время, Моргание) скрыта */
+            #protocol-panel { display: none !important; }
         </style>
     <!-- Yandex.Metrika counter -->
 <script type="text/javascript">
@@ -1740,8 +1742,8 @@
                     <span id="hdr-scenario" style="display: inline-block; padding: 4px 10px; background: #ffffff; color: #000000; border-radius: 4px; font-size: 14px; font-weight: bold; margin-right: 12px; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: center; margin: auto 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #ccc;">Без имени</span>
                     <span class="section-sep"></span>
 
-                    <button class="btn btn-secondary btn-icon" id="btn-save" title="Сохранить">💾</button>
                     <button class="btn btn-secondary btn-icon" id="btn-library" title="Открыть файл (Библиотека)" onclick="if (window.AppScenarios && window.AppScenarios.openGraphFile) window.AppScenarios.openGraphFile(); else alert('Модуль сценариев не загружен');">📚</button>
+                    <button class="btn btn-secondary btn-icon" id="btn-save" title="Сохранить">💾</button>
 					<button class="btn btn-secondary btn-icon" id="btn-users" title="Пользователи">👥</button>
                     <span class="section-sep"></span>
 					
@@ -1798,7 +1800,10 @@
 
                 <span class="section-sep"></span>
 
-                <div class="header-section section-files"></div>
+                <div class="header-section section-files">
+                    <button class="btn btn-secondary" id="btn-export-users" title="Скачать список «Пользователи» из облака (Excel, .xlsx)" style="font-size: 12px">⬇ Пользователи</button>
+                    <button class="btn btn-secondary" id="btn-export-scenarios" title="Скачать список сценариев из облака (Excel, .xlsx)" style="font-size: 12px">⬇ Сценарии</button>
+                </div>
 
                 <span class="section-sep"></span>
 
@@ -2780,6 +2785,7 @@
 <script src="app-auth.js"></script>
 <script src="app-utils.js"></script>
         <script src="app.js"></script>
+        <script src="app-export.js"></script>
         <script src="header-drag.js"></script>
         <script src="vissort-ai-generator.js"></script>
 

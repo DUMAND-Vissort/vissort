@@ -28,6 +28,7 @@ const PRECACHE_URLS = [
     '/app-stimulus-editor.js',
     '/app-generator.js',
     '/app-scenarios.js',
+    '/app-export.js',
     '/app-blink-camera.js',
     '/app-auth.js',
     '/app-utils.js',
