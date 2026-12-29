@@ -908,6 +908,141 @@
         // Запускаем анимацию
         animate();
     }
+    // ==================== СТРАНИЦЫ ЧТЕНИЯ: ПРИВЯЗКА К ТЕКСТУ ====================
+    // Текст книги живёт в CSS-колонках (#reading-content внутри #reading-viewport):
+    // страница = колонка. При переформатировании (кнопки «Не вижу» / «Вижу хорошо»,
+    // смена шрифта) номер страницы ничего не значит — текст перетекает. Поэтому
+    // запоминаем привязку — смещение в символах склеенного текста абзацев
+    // (pars.join('\n')) первого символа текущей страницы, — а после
+    // переформатирования разрезаем абзац по этому месту и просим браузер начать
+    // колонку с того же слова (break-before: column).
+    // Пустая строка в начале (запрос владельца 29.12.2026): первая строка не уходит
+    // под кнопки панели чтения; отступ абзаца снят — ровно одна строка текста.
+    const READ_PRE = '<p data-read="pre" style="margin:0"><br></p>';
+
+    // Отрисовать абзацы книги. Текст запоминается на #reading-content (_readPars) —
+    // из него потом строится разрез по привязке.
+    function renderReadingPages(content, pars) {
+        if (!content) return [];
+        const list = (pars || []).map(function (s) { return String(s); });
+        content._readPars = list;
+        content._readAnchor = 0;
+        content.innerHTML =
+            READ_PRE +
+            list.map(function (s) { return '<p data-read="1">' + escapeHtml(s) + '</p>'; }).join('');
+        return list;
+    }
+
+    // Текстовые узлы абзацев в порядке чтения: { node, start, len }. Абзац,
+    // разрезанный привязкой (data-read-cont), продолжает предыдущий — перевода
+    // строки в склеенном тексте между ними нет.
+    function readingSegments(content) {
+        const segs = [];
+        if (!content) return segs;
+        const list = content.querySelectorAll('p[data-read]');
+        let off = 0;
+        for (let k = 0; k < list.length; k++) {
+            const p = list[k];
+            if (p.getAttribute('data-read') === 'pre') continue;
+            const node = p.firstChild && p.firstChild.nodeType === 3 ? p.firstChild : null;
+            if (!node || !node.data.length) continue;
+            if (segs.length && !p.hasAttribute('data-read-cont')) off += 1; // '\n' между абзацами
+            segs.push({ node: node, start: off, len: node.data.length });
+            off += node.data.length;
+        }
+        return segs;
+    }
+
+    function _readLocate(segs, off) {
+        let lo = 0, hi = segs.length - 1, res = 0;
+        while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            if (segs[mid].start <= off) { res = mid; lo = mid + 1; } else hi = mid - 1;
+        }
+        const s = segs[res];
+        return { seg: s, i: Math.max(0, Math.min(off - s.start, s.len - 1)) };
+    }
+
+    function _readCharLeft(range, loc) {
+        range.setStart(loc.seg.node, loc.i);
+        range.setEnd(loc.seg.node, Math.min(loc.i + 1, loc.seg.len));
+        return range.getBoundingClientRect().left;
+    }
+
+    // Привязка текущей страницы: смещение (в символах склеенного текста абзацев)
+    // первого её символа. null — текста или раскладки ещё нет.
+    function readingPageAnchor(viewport, content) {
+        const vp = viewport || document.getElementById('reading-viewport');
+        const cnt = content || document.getElementById('reading-content');
+        if (!vp || !cnt) return null;
+        const W = vp.clientWidth;
+        if (W <= 0) return null;
+        const segs = readingSegments(cnt);
+        if (!segs.length) return null;
+        const page = Math.max(0, Math.round(vp.scrollLeft / W));
+        // Левый край страницы в координатах текста. Порядок символов совпадает с
+        // порядком колонок, поэтому «символ не левее края страницы» монотонен по
+        // тексту — годится двоичный поиск.
+        const left = page * W;
+        const cntLeft = cnt.getBoundingClientRect().left;
+        const range = cnt.ownerDocument.createRange();
+        const last = segs[segs.length - 1];
+        let lo = 0, hi = last.start + last.len - 1, found = -1;
+        while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            const x = _readCharLeft(range, _readLocate(segs, mid)) - cntLeft;
+            if (x >= left - 0.5) { found = mid; hi = mid - 1; } else lo = mid + 1;
+        }
+        return found >= 0 ? found : null;
+    }
+
+    // Перерисовать текст чтения так, чтобы колонка начиналась с привязки.
+    // Возвращает номер страницы (колонки) с привязкой; -1 — текста/привязки нет
+    // (вызывающий остаётся на прежнем номере страницы).
+    function readingApplyAnchor(viewport, content, anchor) {
+        const vp = viewport || document.getElementById('reading-viewport');
+        const cnt = content || document.getElementById('reading-content');
+        const pars = cnt && cnt._readPars;
+        if (!vp || !cnt || !pars || !pars.length) return -1;
+        const W = vp.clientWidth;
+        if (W <= 0) return -1;
+        const off = Math.max(0, Math.floor(anchor || 0));
+        // Абзац и место в нём.
+        let parIdx = -1, inPar = 0, start = 0;
+        for (let k = 0; k < pars.length; k++) {
+            const len = pars[k].length;
+            if (off >= start && off < start + len) { parIdx = k; inPar = off - start; break; }
+            start += len + 1;
+        }
+        if (parIdx < 0) return -1;
+        const html = [READ_PRE];
+        for (let k = 0; k < pars.length; k++) {
+            if (k !== parIdx) {
+                html.push('<p data-read="1">' + escapeHtml(pars[k]) + '</p>');
+                continue;
+            }
+            // Разрез абзаца: вторая часть открывает новую колонку с того же места.
+            const head = pars[k].slice(0, inPar);
+            const tail = pars[k].slice(inPar);
+            if (head) html.push('<p data-read="1">' + escapeHtml(head) + '</p>');
+            html.push(
+                '<p data-read="1"' +
+                    (inPar > 0 ? ' data-read-cont="1"' : '') +
+                    ' data-read-break="1"' +
+                    ' style="break-before:column;-webkit-column-break-before:always">' +
+                    escapeHtml(tail) +
+                    '</p>'
+            );
+        }
+        cnt.innerHTML = html.join('');
+        cnt._readAnchor = off;
+        const pole = cnt.querySelector('p[data-read-break]');
+        if (!pole) return 0;
+        const pad = parseFloat(global.getComputedStyle(cnt).paddingLeft) || 0;
+        const x = pole.getBoundingClientRect().left - cnt.getBoundingClientRect().left - pad;
+        return Math.max(0, Math.round(x / W));
+    }
+
     // ==================== EXPORT ====================
     global.VissortCore = {
         // constants
@@ -962,7 +1097,11 @@
         fieldRect: fieldRect,
         applyFieldArea: applyFieldArea,
         updateFieldBorder: updateFieldBorder,
-        hideFieldBorder: hideFieldBorder
+        hideFieldBorder: hideFieldBorder,
+        // страницы чтения: рендер абзацев и привязка страницы к тексту
+        renderReadingPages: renderReadingPages,
+        readingPageAnchor: readingPageAnchor,
+        readingApplyAnchor: readingApplyAnchor
     };
 
     VLog.log('[VissortCore] installed. Functions:', Object.keys(global.VissortCore).length);

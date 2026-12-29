@@ -1167,6 +1167,34 @@ test.describe('Воспроизведение чтения — admin.html', () =
                 idx,
                 { timeout: 5000 }
             );
+        // Прокрутка встала на границу любой страницы (номер после переформатирования
+        // меняется: страница открывается с того же слова, а не под тем же номером).
+        const settledAny = () =>
+            page.waitForFunction(
+                () => {
+                    const vp = document.getElementById('reading-viewport');
+                    const w = vp.clientWidth;
+                    const k = Math.round(vp.scrollLeft / w);
+                    return w > 0 && Math.abs(vp.scrollLeft - k * w) <= 2;
+                },
+                null,
+                { timeout: 5000 }
+            );
+        // Начало видимой страницы: текст у левого края колонки в её первой строке.
+        // Меряем независимо от привязки VissortCore — точкой в поле страницы.
+        const topText = () =>
+            page.evaluate(() => {
+                const vp = document.getElementById('reading-viewport');
+                const r = vp.getBoundingClientRect();
+                for (let dy = 4; dy < 200; dy += 3) {
+                    const rg = document.caretRangeFromPoint(r.left + 41, r.top + dy);
+                    const n = rg && rg.startContainer;
+                    if (!n || n.nodeType !== 3) continue;
+                    const t = n.data.slice(rg.startOffset, rg.startOffset + 30).replace(/^\s+/, '');
+                    if (t) return t.replace(/\s+/g, ' ');
+                }
+                return '';
+            });
         const shot = () =>
             page.evaluate(() => {
                 const s = window.AppPlayer.getReadingState();
@@ -1191,8 +1219,12 @@ test.describe('Воспроизведение чтения — admin.html', () =
         await page.click('#reading-next');
         await settled(1);
         const before = await shot();
+        const anchorBefore = await page.evaluate(() => window.VissortCore.readingPageAnchor());
+        const textBefore = await topText();
         expect(before.page, 'листание: вторая страница').toBe(1);
         expect(before.fontSize, 'шрифт исходной остроты 0.5').toBe(await fontFor(0.5));
+        expect(anchorBefore, 'привязка второй страницы — смещение в тексте').toBeGreaterThan(0);
+        expect(textBefore.length, 'начало страницы читается').toBeGreaterThan(9);
 
         await page.click('#reading-not-see');
         await page.waitForFunction(
@@ -1204,34 +1236,49 @@ test.describe('Воспроизведение чтения — admin.html', () =
             before.totalPages,
             { timeout: 5000 }
         );
-        await settled(1);
+        await settledAny();
         const notSee = await shot();
+        const anchorNotSee = await page.evaluate(() => window.VissortCore.readingPageAnchor());
         expect(notSee.nodeAcuity, '«Не вижу»: острота зрения узла −0.1').toBe(0.4);
         expect(notSee.fontSize, '«Не вижу»: текст переформатирован под 0.4').toBe(await fontFor(0.4));
         expect(notSee.totalPages, 'текст перетёк: страниц стало больше').toBeGreaterThan(
             before.totalPages
         );
-        expect(notSee.page, 'активная страница сохранилась после «Не вижу»').toBe(1);
-        expect(notSee.info, 'счётчик страниц — та же вторая').toContain('Стр. 2');
+        // Место в книге сохраняется привязкой к тексту, а не номером страницы.
+        expect(anchorNotSee, '«Не вижу»: страница начинается с того же места текста').toBe(
+            anchorBefore
+        );
+        expect(await topText(), '«Не вижу»: страница начинается с тех же слов').toBe(textBefore);
+        expect(notSee.info, 'счётчик страниц — по новой раскладке').toContain(
+            `Стр. ${notSee.page + 1}`
+        );
         expect(before.acuity, 'острота до нажатий').toBe(0.5);
 
         await page.click('#reading-see-well');
         await page.waitForFunction(
             (prev) => {
                 const s = window.AppPlayer.getReadingState();
-                return s && Math.abs(s.acuity - 0.5) < 0.001 && s.totalPages === prev;
+                return s && Math.abs(s.acuity - 0.5) < 0.001 && s.totalPages !== prev;
             },
-            before.totalPages,
+            notSee.totalPages,
             { timeout: 5000 }
         );
-        await settled(1);
+        await settledAny();
         const seeWell = await shot();
         expect(seeWell.nodeAcuity, '«Вижу хорошо»: острота зрения узла +0.1').toBe(0.5);
         expect(seeWell.fontSize, '«Вижу хорошо»: текст переформатирован под 0.5').toBe(
             await fontFor(0.5)
         );
-        expect(seeWell.totalPages, 'страниц снова как было').toBe(before.totalPages);
-        expect(seeWell.page, 'активная страница сохранилась после «Вижу хорошо»').toBe(1);
+        // Разрез абзаца под привязку может добавить одну страницу (колонка до
+        // привязки заполнена не до конца) — меньше, чем было, страниц не станет.
+        expect(seeWell.totalPages, 'страниц снова не меньше, чем было').toBeGreaterThanOrEqual(
+            before.totalPages
+        );
+        expect(
+            await page.evaluate(() => window.VissortCore.readingPageAnchor()),
+            '«Вижу хорошо»: то же место текста'
+        ).toBe(anchorBefore);
+        expect(await topText(), '«Вижу хорошо»: страница начинается с тех же слов').toBe(textBefore);
 
         // 3. Галочка «🖼 Показывать границы рабочего поля» у узла чтения: снята —
         // поле выключено, текст снова на всю зону (как в «Определении»).

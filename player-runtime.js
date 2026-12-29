@@ -650,29 +650,32 @@ function init() {
         }
     });
     // «🔻 Не вижу» / «🔺 Вижу хорошо»: шаг остроты ±0.1 и переформатирование текста.
-    // Активная страница при переформатировании сохраняется (было — прыжок на первую).
-    $('reading-not-see').addEventListener('click', () => {
-        PlayerState.currentAcuity = Math.max(0.1, Math.round((PlayerState.currentAcuity - 0.1) * 10) / 10);
+    // Номер страницы тут не помогает — текст перетекает, поэтому запоминаем привязку
+    // (слово, с которого начинается страница) и после переформатирования открываем
+    // страницу с того же места (VissortCore.readingPageAnchor / readingApplyAnchor).
+    function changeReaderAcuity(delta) {
+        const cur = PlayerState.currentAcuity;
+        PlayerState.currentAcuity = Math.max(0.1, Math.min(1.0, Math.round((cur + delta) * 10) / 10));
+        if (Math.abs(PlayerState.currentAcuity - cur) < 0.001) return;
         const d = PlayerState.userScenario?.params?.readingDistance || 1;
         const wasPage = PlayerState.readingPage || 0;
+        const VC = window.VissortCore || {};
+        const anchor = VC.readingPageAnchor ? VC.readingPageAnchor() : null;
         $('reading-content').style.fontSize =
             acuityToFontSizePx(PlayerState.currentAcuity, d, PlayerState.screenPPI) + 'px';
         setTimeout(() => {
+            const page = anchor != null && VC.readingApplyAnchor ? VC.readingApplyAnchor(null, null, anchor) : -1;
             PlayerState.readingTotalPages = calcReadingTotalPages();
-            scrollReadingToPage(wasPage);
+            // К новой странице — сразу, без плавного «пролёта» по промежуточным
+            // страницам (#reading-viewport { scroll-behavior: smooth }).
+            const vp = $('reading-viewport');
+            if (vp) vp.style.scrollBehavior = 'auto';
+            scrollReadingToPage(page >= 0 ? page : wasPage);
+            if (vp) vp.style.scrollBehavior = '';
         }, 60);
-    });
-    $('reading-see-well').addEventListener('click', () => {
-        PlayerState.currentAcuity = Math.min(1.0, Math.round((PlayerState.currentAcuity + 0.1) * 10) / 10);
-        const d = PlayerState.userScenario?.params?.readingDistance || 1;
-        const wasPage = PlayerState.readingPage || 0;
-        $('reading-content').style.fontSize =
-            acuityToFontSizePx(PlayerState.currentAcuity, d, PlayerState.screenPPI) + 'px';
-        setTimeout(() => {
-            PlayerState.readingTotalPages = calcReadingTotalPages();
-            scrollReadingToPage(wasPage);
-        }, 60);
-    });
+    }
+    $('reading-not-see').addEventListener('click', () => changeReaderAcuity(-0.1));
+    $('reading-see-well').addEventListener('click', () => changeReaderAcuity(+0.1));
 
     // Регистрация обработчиков режима чтения (§15.1.2 ч.3/7 X)
     if (window.PlayerReadingMode && typeof window.PlayerReadingMode.initEvents === 'function') {

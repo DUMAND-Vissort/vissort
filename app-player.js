@@ -1039,8 +1039,10 @@
             // Пустая строка в начале текста (запрос владельца 29.12.2026): первая
             // строка не уходит под кнопки панели чтения (⏸/■ в правом верхнем углу
             // зоны). Отступ абзаца снят — пустая строка ровно в одну строку текста.
-            cnt.innerHTML =
-                '<p style="margin:0"><br></p>' + pars.map((s) => `<p>${esc(s)}</p>`).join('');
+            // Рендер общий (VissortCore): он же запоминает абзацы на #reading-content,
+            // чтобы «Не вижу» / «Вижу хорошо» открывали страницу с того же слова.
+            if (VC.renderReadingPages) VC.renderReadingPages(cnt, pars);
+            else cnt.innerHTML = '<p style="margin:0"><br></p>' + pars.map((s) => `<p>${esc(s)}</p>`).join('');
             const tc = node.readingTextColor;
             cnt.style.color = tc ? `rgb(${tc.r},${tc.g},${tc.b})` : '#000';
             cnt.style.opacity = '1';

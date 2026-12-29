@@ -629,15 +629,27 @@ function changeAcuityByStep(delta) {
     if (Math.abs(nV - cur) < 0.001) return;
     node.readingAcuity = nV;
     const d = currentDistanceMeters || node.readingDistance || readingDistance || 1;
+    // Номер страницы при смене кегля не сохраняет место в книге: текст перетекает.
+    // Запоминаем привязку — слово, с которого начинается страница, — и после
+    // переформатирования открываем страницу с того же места (VissortCore).
+    const VC = window.VissortCore || {};
+    const anchor = VC.readingPageAnchor ? VC.readingPageAnchor(readingViewportEl, readingContentEl) : null;
     if (readingContentEl)
         readingContentEl.style.fontSize =
             acuityToFontSizePx(node.readingAcuity, d, node.readingPPI || screenPPI) + 'px';
-    // Текст перетёк на другое число страниц — остаёмся на активной странице
-    // (раньше прыгало на первую).
     const wasPage = readingPage;
     setTimeout(() => {
+        setupReadingColumns();
+        const page =
+            anchor != null && VC.readingApplyAnchor
+                ? VC.readingApplyAnchor(readingViewportEl, readingContentEl, anchor)
+                : -1;
         readingTotalPages = calcReadingTotalPages();
-        scrollReadingToPage(wasPage);
+        // К новой странице — сразу, без плавного «пролёта» по промежуточным
+        // страницам (#reading-viewport { scroll-behavior: smooth }).
+        if (readingViewportEl) readingViewportEl.style.scrollBehavior = 'auto';
+        scrollReadingToPage(page >= 0 ? page : wasPage);
+        if (readingViewportEl) readingViewportEl.style.scrollBehavior = '';
     }, 60);
 }
 // Кнопка «Закончить» в панели чтения. Раньше она жила в превью-плеере и

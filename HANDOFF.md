@@ -246,6 +246,26 @@
 > `tests/editor.spec.js` → «генератор: галочка «Показывать границы рабочего поля» → params.showFieldBorder».
 > Прогон: `npx playwright test` — **105 passed / 2 skipped** (107 тестов), `npm run lint` — 0 errors
 > (224 warnings), `npm run test:node` — 47 pass / 0 fail.
+>
+> **Чтение: страница при смене кегля начинается с тех же слов (29.12.2026):** требование владельца —
+> «при изменении размера шрифта кнопками „не вижу“ или „вижу хорошо“ должно сохраняться начало страницы
+> с одних и тех же слов или знаков». Раньше сохранялся НОМЕР страницы (`wasPage`), а текст перетекал —
+> читатель оказывался на других словах. Теперь сохраняется привязка к тексту: в `vissort-core.js` добавлены
+> `renderReadingPages(content, pars)` (общий рендер абзацев + пустая строка в начале, текст запоминается на
+> `#reading-content._readPars`), `readingPageAnchor(viewport, content)` (смещение в символах склеенного
+> текста `pars.join('\n')` первого символа текущей страницы: двоичный поиск по `Range.getBoundingClientRect`
+> text-узлов, порядок символов совпадает с порядком колонок) и `readingApplyAnchor(viewport, content, anchor)`
+> (перерисовка текста с разрезом абзаца по привязке и `break-before: column` на второй части — колонка
+> начинается ровно с этого слова; возвращает номер страницы). Абзац-продолжение помечается `data-read-cont`
+> (в склеенном тексте без `\n`), страница-привязка — `data-read-break`. Применили: `changeAcuityByStep`
+> (`app.js`, ▶ редактора), `changeReaderAcuity` (`player-runtime.js`, плеер пациента), рендеры текста —
+> `app-player.js` `readStart` и `player-reading-mode.js` `start` переведены на `VissortCore.renderReadingPages`.
+> Прыжок на новую страницу мгновенный (`scrollBehavior = 'auto'` на время `scrollReadingToPage`), без
+> «пролёта» по промежуточным страницам. Разрез может добавить одну страницу (колонка до привязки заполнена
+> не до конца). Тест: `tests/editor.spec.js` → «▶ «Чтение»: рабочее поле; «Не вижу»/«Вижу хорошо» — острота
+> ±0.1 и та же страница» (сверяет `readingPageAnchor()` до/после и первые буквы страницы точкой
+> `caretRangeFromPoint`). Прогон: `npx playwright test` — **105 passed / 2 skipped** (107 тестов),
+> `npm run lint` — 0 errors (224 warnings).
 
 ---
 
