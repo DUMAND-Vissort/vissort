@@ -987,6 +987,9 @@
             // Границы рабочего поля чтения (квадрат над панелью листания) — как в ▶
             // редактора: галочка узла «🖼 Показывать границы рабочего поля».
             showFieldBorder: node.showFieldBorder !== false,
+            // Ширина текста в процентах от ширины поля (110% = во всю ширину, 100% —
+            // по умолчанию), уменьшение симметрично относительно оси поля.
+            readingTextWidth: node.readingTextWidth || 100,
             acuity: node.readingAcuity || 1.0,
             distance: dCalc,
             duration: node.duration || 60000,

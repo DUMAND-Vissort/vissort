@@ -433,6 +433,8 @@
         node.readingLetterSpacing = modeParams.letterSpacing || 1.0;
         // Галочка «🖼 Показывать границы рабочего поля» из окна генератора.
         node.showFieldBorder = modeParams.showFieldBorder !== false;
+        // Ширина текста в процентах от ширины поля (из окна генератора).
+        node.readingTextWidth = window.VissortCore.readingTextWidthPct(modeParams.readingTextWidth);
         node.readingDistance = modeParams.readingDistance || state.readingDistance || 1;
         node.readingPPI = state.screenPPI || 96;
         node.readingTextColor = modeParams.textColor || { r: 0, g: 0, b: 0 };
@@ -848,6 +850,11 @@
             // Границы рабочего поля чтения в плоском сценарии (без узлов): галочка
             // «🖼 Показывать границы рабочего поля», по умолчанию включена.
             p.showFieldBorder = window.safeChecked('gen-reading-field-border', true);
+            // Ширина текста в процентах от ширины поля: 110% — во всю ширину, 100%
+            // (по умолчанию) — по 5% поля слева и справа, минимум 10%, шаг 5%.
+            p.readingTextWidth = window.VissortCore.readingTextWidthPct(
+                window.safeVal('gen-reading-text-width', 100, parseInt)
+            );
             p.bgMode = window.safeVal('gen-reading-bg-mode', 'solid');
             p.bgColor = hexToRgb(window.safeVal('gen-reading-bg-color', '#ffffff'));
             p.splitLeftWidthPercent = window.safeVal('gen-reading-split-left-width', 50, parseInt);

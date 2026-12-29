@@ -287,6 +287,67 @@ test.describe('Reading — player.html', () => {
         expect(await frame(true), 'включённая галочка возвращает рамку').toBe('block');
     });
 
+    // Запрос владельца 29.12.2026: ширина текста в процентах от ширины рабочего поля —
+    // 110% это во всю ширину поля, 100% (по умолчанию) — по 5% поля с каждой стороны,
+    // минимум 10%, шаг 5%; уменьшение симметрично относительно вертикальной оси поля.
+    test('ширина текста в процентах от поля: 110% = во всю ширину, меньше — симметрично', async ({
+        page
+    }) => {
+        const geo = async (pct) => {
+            await page.evaluate((p) => {
+                window.PlayerReadingMode.start({
+                    mode: 'flat',
+                    text: 'Первое предложение. Второе предложение.',
+                    textColor: { r: 0, g: 0, b: 0 },
+                    readingTextWidth: p
+                });
+            }, pct);
+            await page.waitForTimeout(250);
+            return page.evaluate(() => {
+                const vp = document.getElementById('reading-viewport');
+                const cnt = document.getElementById('reading-content');
+                const cs = getComputedStyle(cnt);
+                return {
+                    field: vp.clientWidth,
+                    col: parseFloat(cnt.style.columnWidth) || 0,
+                    gap: parseFloat(cnt.style.columnGap) || 0,
+                    pl: parseFloat(cs.paddingLeft) || 0,
+                    pr: parseFloat(cs.paddingRight) || 0
+                };
+            });
+        };
+
+        const full = await geo(110);
+        expect(Math.abs(full.col - full.field), '110% — текст во всю ширину поля').toBeLessThanOrEqual(1);
+        expect([full.pl, full.pr], '110% — полей по бокам нет').toEqual([0, 0]);
+
+        const def = await geo(undefined);
+        expect(
+            Math.abs(def.col - def.field * (100 / 110)),
+            'по умолчанию 100% — текст уже поля'
+        ).toBeLessThanOrEqual(1);
+        expect(Math.abs(def.pl - def.pr), 'поля слева и справа равны').toBeLessThanOrEqual(1);
+        expect(def.pl, 'по умолчанию есть отступ с боков').toBeGreaterThan(0);
+
+        const narrow = await geo(40);
+        expect(
+            Math.abs(narrow.col - narrow.field * (40 / 110)),
+            '40% — ширина текста = поле * 40/110'
+        ).toBeLessThanOrEqual(1);
+        expect(Math.abs(narrow.pl - narrow.pr), 'уменьшение симметрично оси поля').toBeLessThanOrEqual(1);
+        expect(narrow.pl, 'уже текст — больше поле сбоку').toBeGreaterThan(def.pl);
+        expect(
+            Math.abs(narrow.col + narrow.gap - narrow.field),
+            'шаг колонки остаётся равен ширине поля (страница = поле)'
+        ).toBeLessThanOrEqual(1);
+
+        const min = await geo(5);
+        expect(
+            Math.abs(min.col - min.field * (10 / 110)),
+            'ниже минимума — 10% от поля'
+        ).toBeLessThanOrEqual(1);
+    });
+
     // Запрос владельца 29.12.2026: в тексте книг из интернета остаются HTML-коды
     // (`<ul><a name="3"></a><h2>`) — снимаются и при импорте, и при показе текста.
     test('HTML-коды книги снимаются — в ядре и в области чтения', async ({ page }) => {

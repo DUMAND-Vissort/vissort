@@ -803,8 +803,10 @@ test.describe('«Применить» у узла «Чтение» — admin.htm
             return {
                 lh: grab('inp-reading-line-height'),
                 ls: grab('inp-reading-letter-spacing'),
+                tw: grab('inp-reading-text-width'),
                 defLh: n.readingLineHeight,
-                defLs: n.readingLetterSpacing
+                defLs: n.readingLetterSpacing,
+                defTw: n.readingTextWidth
             };
         });
         expect(fields.lh, 'поле межстрочного интервала: 1.0–5.0, шаг 0.5, по умолчанию 1.5').toEqual({
@@ -819,8 +821,13 @@ test.describe('«Применить» у узла «Чтение» — admin.htm
             max: '5',
             step: '0.5'
         });
+        expect(
+            fields.tw,
+            'поле ширины текста: 10–110% от поля, шаг 5, по умолчанию 100%'
+        ).toEqual({ value: '100', min: '10', max: '110', step: '5' });
         expect(fields.defLh).toBe(1.5);
         expect(fields.defLs).toBe(1);
+        expect(fields.defTw).toBe(100);
 
         await page.fill('#inp-reading-font', 'Arial');
         await page.check('#inp-reading-bold');
@@ -828,6 +835,8 @@ test.describe('«Применить» у узла «Чтение» — admin.htm
         await page.fill('#inp-reading-distance', '2');
         await page.fill('#inp-reading-line-height', '2.5');
         await page.fill('#inp-reading-letter-spacing', '2');
+        // Ширина текста: 52% → шаг 5% → 50% (проверяем и нормализацию шага).
+        await page.fill('#inp-reading-text-width', '52');
         await page.selectOption('#inp-reading-bg-mode', 'split');
         await page.fill('#inp-rd-split-left-width', '30');
         await page.fill('#inp-reading-duration', '45');
@@ -845,6 +854,7 @@ test.describe('«Применить» у узла «Чтение» — admin.htm
                 distance: n.readingDistance,
                 lineHeight: n.readingLineHeight,
                 letterSpacing: n.readingLetterSpacing,
+                textWidth: n.readingTextWidth,
                 bgMode: n.readingBgMode,
                 splitLeft: n.readingSplitLeftWidthPercent,
                 duration: n.duration,
@@ -859,6 +869,7 @@ test.describe('«Применить» у узла «Чтение» — admin.htm
         expect(node.distance).toBe(2);
         expect(node.lineHeight, 'межстрочный интервал 2.5').toBe(2.5);
         expect(node.letterSpacing, 'межзнаковый интервал 2.0').toBe(2);
+        expect(node.textWidth, 'ширина текста 52% → шаг 5% → 50%').toBe(50);
         expect(node.bgMode).toBe('split');
         expect(node.splitLeft).toBe(30);
         expect(node.duration, '45 с → 45000 мс').toBe(45000);
@@ -903,6 +914,8 @@ test.describe('Воспроизведение чтения — admin.html', () =
             rd.readingDistance = 2;
             rd.readingLineHeight = 2.5;
             rd.readingLetterSpacing = 2.0;
+            // Ширина текста в процентах от поля (60% → текст уже поля, поля симметричны).
+            rd.readingTextWidth = 60;
             rd.readingTextColor = { r: 10, g: 20, b: 30 };
             rd.readingBgMode = 'solid';
             rd.readingBgColor = { r: 5, g: 6, b: 7 };
@@ -958,7 +971,13 @@ test.describe('Воспроизведение чтения — admin.html', () =
                 bg: document.getElementById('reading-viewport').style.background.replace(/\s+/g, ''),
                 toolbar: document.getElementById('reading-toolbar').style.display,
                 stimEmpty: (document.getElementById('stim').innerHTML || '') === '',
-                arrows: document.getElementById('my-response-arrows')?.style.display
+                arrows: document.getElementById('my-response-arrows')?.style.display,
+                // Ширина текста в процентах от ширины рабочего поля: колонка = поле * 60/110,
+                // поля слева и справа равны (уменьшение симметрично оси поля).
+                field: Math.round(document.getElementById('reading-viewport').clientWidth),
+                col: Math.round(parseFloat(cnt.style.columnWidth) || 0),
+                pl: Math.round(parseFloat(getComputedStyle(cnt).paddingLeft) || 0),
+                pr: Math.round(parseFloat(getComputedStyle(cnt).paddingRight) || 0)
             };
         });
         expect(read.text, 'текст книги из node.bookId').toContain('Первый абзац книги.');
@@ -991,6 +1010,13 @@ test.describe('Воспроизведение чтения — admin.html', () =
             read.letterRatio,
             'межзнаковый интервал узла (2.0 → 0.2 кегля между знаками)'
         ).toBe(0.2);
+        // Ширина текста в процентах от поля: 60% → колонка = поле * 60/110, поля равны.
+        expect(
+            Math.abs(read.col - (read.field * 60) / 110),
+            'ширина текста = поле * 60/110'
+        ).toBeLessThanOrEqual(1);
+        expect(Math.abs(read.pl - read.pr), 'поля слева и справа равны').toBeLessThanOrEqual(1);
+        expect(read.pl, 'уже поля — по бокам есть отступ').toBeGreaterThan(0);
 
         // Время показа вышло — чтение закрылось и ▶ пошёл по связи к «Стимулу».
         await page.waitForFunction((sid) => window.AppPlayer.getState()?.nodeId === sid, ids.stimId, {
@@ -1504,5 +1530,54 @@ test.describe('Границы рабочего поля — admin.html', () => {
         expect(out.ui, 'галочка есть в окне генератора').toBe(true);
         expect(out.def, 'по умолчанию границы включены').toBe(true);
         expect(out.off, 'снятая галочка уходит в params').toBe(false);
+    });
+
+    // Ширина текста чтения в плоском сценарии: «окошко» в окне генератора
+    // («Режимы» → Чтение) → params.readingTextWidth (10…110%, шаг 5, по умолчанию 100%).
+    test('генератор: ширина текста в % → params.readingTextWidth', async ({ page }) => {
+        const out = await page.evaluate(() => {
+            const tt = document.getElementById('gen-training-type');
+            const inp = document.getElementById('gen-reading-text-width');
+            if (!tt || !inp) return { ui: false };
+            tt.value = 'reading';
+            const def = window.AppGenerator.buildModeParamsFromUI().readingTextWidth;
+            inp.value = '65';
+            const narrow = window.AppGenerator.buildModeParamsFromUI().readingTextWidth;
+            inp.value = '133';
+            const tooWide = window.AppGenerator.buildModeParamsFromUI().readingTextWidth;
+            inp.value = '3';
+            const tooNarrow = window.AppGenerator.buildModeParamsFromUI().readingTextWidth;
+            inp.value = '100';
+            return {
+                ui: true,
+                def,
+                narrow,
+                tooWide,
+                tooNarrow,
+                min: inp.min,
+                max: inp.max,
+                step: inp.step
+            };
+        });
+        expect(out.ui, 'окошко ширины текста есть в окне генератора').toBe(true);
+        expect([out.min, out.max, out.step], 'диапазон 10…110%, шаг 5').toEqual(['10', '110', '5']);
+        expect(out.def, 'по умолчанию 100%').toBe(100);
+        expect(out.narrow, '65% уходит в params').toBe(65);
+        expect(out.tooWide, 'выше 110% — обрезка до 110%').toBe(110);
+        expect(out.tooNarrow, 'ниже 10% — обрезка до 10%').toBe(10);
+    });
+
+    // Узел «Чтение» из генератора (граф) получает ту же ширину текста.
+    test('генератор: ширина текста переходит в узел «Чтение»', async ({ page }) => {
+        const node = await page.evaluate(() => {
+            const st = window.AppState;
+            st.nodes.length = 0;
+            st.connections.length = 0;
+            window.AppGenerator.modeParamsToReadingNode({ readingTextWidth: 65 });
+            window.AppEditor.requestRenderGraph();
+            const n = st.nodes.find((x) => x.nodeType === 'READING');
+            return n ? n.readingTextWidth : null;
+        });
+        expect(node, 'node.readingTextWidth = 65 из окна генератора').toBe(65);
     });
 });

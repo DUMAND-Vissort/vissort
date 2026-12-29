@@ -266,6 +266,26 @@
 > ±0.1 и та же страница» (сверяет `readingPageAnchor()` до/после и первые буквы страницы точкой
 > `caretRangeFromPoint`). Прогон: `npx playwright test` — **105 passed / 2 skipped** (107 тестов),
 > `npm run lint` — 0 errors (224 warnings).
+>
+> **Чтение: ширина текста в процентах от рабочего поля (29.12.2026):** требование владельца — «размер поля
+> и конфигурация одна и та же», меняется только ширина текста внутри поля. «Окошко» в процентах:
+> **110% — текст во всю ширину поля**, **100% (по умолчанию) — по 5% поля слева и справа**, минимум **10%**,
+> шаг **5%**; уменьшение симметрично относительно вертикальной оси поля. Ядро (`vissort-core.js`):
+> `readingTextWidthPct(pct)` (нормализация 10…110 с шагом 5, мусор → 100) и
+> `readingColumns(viewport, content, pct)` — ширина колонки = `поле * pct/110`, поля `padding-left/right`
+> равны `(поле − ширина)/2`, `column-gap = поле − ширина`, поэтому **шаг колонки остался равен ширине поля**
+> (страница = поле, листание и привязка к тексту не изменились). Обе реализации `setupReadingColumns`
+> (`app.js` и `player-reading-mode.js`) делегируют в `readingColumns`, процент хранится на
+> `#reading-content._textWidthPct` (его ставят `applyReadingFontForNode` и `applyReadingFont`). Источники:
+> инспектор узла «Чтение» — `#inp-reading-text-width` → `node.readingTextWidth` (дефолт в `createNewNode`,
+> нормализация в `normalizeNode`), окно генератора «Режимы» → «Чтение» — `#gen-reading-text-width`
+> (`admin.html`, `clinic.html`) → `params.readingTextWidth` → `modeParamsToReadingNode`;
+> в плеере пациента `player-graph.js` передаёт `readingTextWidth` в `PlayerReadingMode.start`.
+> Тесты: `tests/node/reading.test.mjs` (4 теста ядра), `tests/reading.spec.js` → «ширина текста в процентах
+> от поля: 110% = во всю ширину, меньше — симметрично», `tests/editor.spec.js` → поля инспектора
+> (`#inp-reading-text-width`, шаг 5%), ширина текста в ▶ (`node.readingTextWidth = 60`),
+> генератор (`params.readingTextWidth`, перенос в узел). Прогон: `npx playwright test` — **108 passed /
+> 2 skipped** (110 тестов), `npm run lint` — 0 errors (224 warnings), `npm run test:node` — **51 pass**.
 
 ---
 

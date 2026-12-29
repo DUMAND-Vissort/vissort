@@ -39,11 +39,25 @@
         var ls = p.readingLetterSpacing || 1.0;
         cnt.style.lineHeight = String(lh);
         cnt.style.letterSpacing = Math.round(ls * 10) / 100 + 'em';
+        // Ширина текста в процентах от ширины рабочего поля (110% = во всю ширину,
+        // 100% по умолчанию = по 5% поля слева и справа). Процент запоминается на
+        // элементе — пересчёт колонок идёт и при смене окна, и при смене кегля.
+        var VCw = global.VissortCore || {};
+        cnt._textWidthPct = VCw.readingTextWidthPct
+            ? VCw.readingTextWidthPct(p.readingTextWidth)
+            : p.readingTextWidth || 100;
     }
 
     function setupReadingColumns() {
         var vp = _vp(), cnt = _cnt();
         if (!vp || !cnt) return;
+        var VC = global.VissortCore || {};
+        if (VC.readingColumns) {
+            // Колонки под ширину текста: ширина = поле * pct / 110, поля слева и справа
+            // равны (симметрия), шаг колонки = ширина поля (страница = поле).
+            VC.readingColumns(vp, cnt, cnt._textWidthPct);
+            return;
+        }
         var vw = vp.clientWidth;
         if (vw <= 0) return;
         var sp = 80;

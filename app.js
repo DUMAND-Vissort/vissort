@@ -547,9 +547,23 @@ function applyReadingFontForNode(node) {
     const ls = node.readingLetterSpacing || 1.0;
     readingContentEl.style.lineHeight = String(lh);
     readingContentEl.style.letterSpacing = Math.round(ls * 10) / 100 + 'em';
+    // Ширина текста в процентах от ширины рабочего поля (110% = во всю ширину,
+    // 100% по умолчанию = по 5% поля слева и справа). Процент запоминается на
+    // элементе — пересчёт колонок идёт и при смене окна, и при смене кегля.
+    const VCt = window.VissortCore || {};
+    readingContentEl._textWidthPct = VCt.readingTextWidthPct
+        ? VCt.readingTextWidthPct(node.readingTextWidth)
+        : node.readingTextWidth || 100;
 }
 function setupReadingColumns() {
     if (!readingViewportEl || !readingContentEl) return;
+    const VC = window.VissortCore || {};
+    if (VC.readingColumns) {
+        // Колонки под ширину текста: ширина = поле * pct / 110, поля слева и справа
+        // равны (симметрия), шаг колонки = ширина поля (страница = поле).
+        VC.readingColumns(readingViewportEl, readingContentEl, readingContentEl._textWidthPct);
+        return;
+    }
     const vw = readingViewportEl.clientWidth;
     if (vw <= 0) return;
     const sp = 80,

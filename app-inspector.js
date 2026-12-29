@@ -779,7 +779,11 @@
         // Границы рабочего поля чтения: текст книги живёт в том же квадрате, что стимул
         // «Определения» (сторона = высота зоны минус панель листания), а не во всей зоне.
         // Рисует ▶ редактора (VissortCore.updateFieldBorder), снятая галочка — без поля.
-        html += `<label><input type="checkbox" id="inp-field-border" ${node.showFieldBorder !== false ? 'checked' : ''}> 🖼 Показывать границы рабочего поля</label></div>`;
+        html += `<label><input type="checkbox" id="inp-field-border" ${node.showFieldBorder !== false ? 'checked' : ''}> 🖼 Показывать границы рабочего поля</label>`;
+        // Ширина текста в процентах от ширины рабочего поля (запрос владельца 29.12.2026):
+        // 110% — текст во всю ширину поля, 100% (по умолчанию) — по 5% поля слева и справа,
+        // минимум 10%, шаг 5%; уменьшение симметрично относительно вертикальной оси поля.
+        html += `<label>Ширина текста (% от поля, 110 = во всю ширину)</label><input type="number" id="inp-reading-text-width" value="${(window.VissortCore.readingTextWidthPct(node.readingTextWidth))}" min="10" max="110" step="5"></div>`;
         html += '<div class="panel-section" style="background:#0a1a1a;border-color:#14b8a6;">';
         html += '<h3 style="color:#2dd4bf;border-color:#14b8a6;">Фон</h3>';
         html += `<label>Тип фона</label><select id="inp-reading-bg-mode">
@@ -935,6 +939,9 @@
         const half = (id, def) => Math.round(num(id, def, 1, 5) * 2) / 2;
         if (v('inp-reading-line-height')) node.readingLineHeight = half('inp-reading-line-height', node.readingLineHeight || 1.5);
         if (v('inp-reading-letter-spacing')) node.readingLetterSpacing = half('inp-reading-letter-spacing', node.readingLetterSpacing || 1.0);
+        // Ширина текста в процентах от ширины поля: 10…110 с шагом 5 (110 = во всю ширину).
+        if (v('inp-reading-text-width'))
+            node.readingTextWidth = window.VissortCore.readingTextWidthPct(v('inp-reading-text-width').value);
         if (v('inp-reading-bg-mode')) node.readingBgMode = v('inp-reading-bg-mode').value;
         if (v('inp-rd-bg-color')) node.readingBgColor = hexToRgb(v('inp-rd-bg-color').value);
         if (v('inp-rd-split-left-width')) node.readingSplitLeftWidthPercent = num('inp-rd-split-left-width', 50, 0, 100);

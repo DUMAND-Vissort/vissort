@@ -765,6 +765,8 @@ function loadGraph(file) {
                     if (node.autoSaveBookmark === undefined) node.autoSaveBookmark = true;
                     if (node.continueFromBookmark === undefined) node.continueFromBookmark = true;
                     if (node.showFieldBorder === undefined) node.showFieldBorder = true;
+                    // Ширина текста в процентах от ширины поля (110 = во всю ширину).
+                    if (node.readingTextWidth === undefined) node.readingTextWidth = 100;
                 }
                 if (node.nodeType === 'COMPARE') {
                     if (!node.compareMode) node.compareMode = 'direction';

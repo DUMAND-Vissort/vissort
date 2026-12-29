@@ -1043,6 +1043,46 @@
         return Math.max(0, Math.round(x / W));
     }
 
+    // ==================== ШИРИНА ТЕКСТА ЧТЕНИЯ ====================
+    // Запрос владельца 29.12.2026: размер и конфигурация рабочего поля не меняются,
+    // меняется только ширина текста внутри него — «окошко» в процентах: 110% — текст
+    // во всю ширину поля, 100% (по умолчанию) — уже поля на 5% с каждой стороны,
+    // минимум 10%, шаг 5%. Уменьшение симметрично относительно вертикальной оси поля
+    // (равные поля слева и справа).
+    const READ_TEXT_WIDTH_DEF = 100;
+    const READ_TEXT_WIDTH_MIN = 10;
+    const READ_TEXT_WIDTH_MAX = 110;
+    const READ_TEXT_WIDTH_STEP = 5;
+
+    // Нормализация процента: 10…110 с шагом 5, мусор → 100.
+    function readingTextWidthPct(pct) {
+        const n = parseFloat(pct);
+        if (!Number.isFinite(n)) return READ_TEXT_WIDTH_DEF;
+        const q = Math.round(n / READ_TEXT_WIDTH_STEP) * READ_TEXT_WIDTH_STEP;
+        return Math.max(READ_TEXT_WIDTH_MIN, Math.min(READ_TEXT_WIDTH_MAX, q));
+    }
+
+    // Колонки страниц чтения под ширину текста. Ширина колонки = ширина поля * pct / 110,
+    // поля слева и справа равны (симметрия), а шаг колонки остаётся равен ширине поля
+    // (column-width + column-gap = поле) — страница по-прежнему равна полю, листание и
+    // «страница по привязке к тексту» работают как раньше.
+    function readingColumns(viewport, content, pct) {
+        const vp = viewport || document.getElementById('reading-viewport');
+        const cnt = content || document.getElementById('reading-content');
+        if (!vp || !cnt || !cnt.style) return null;
+        const F = vp.clientWidth;
+        if (!(F > 0)) return null;
+        const p = readingTextWidthPct(pct);
+        const tw = Math.max(10, (F * p) / 110);
+        const m = Math.max(0, (F - tw) / 2);
+        cnt.style.paddingLeft = m + 'px';
+        cnt.style.paddingRight = m + 'px';
+        cnt.style.columnWidth = tw + 'px';
+        cnt.style.columnGap = F - tw + 'px';
+        cnt._textWidthPct = p;
+        return { pct: p, page: F, width: tw, margin: m };
+    }
+
     // ==================== EXPORT ====================
     global.VissortCore = {
         // constants
@@ -1101,7 +1141,14 @@
         // страницы чтения: рендер абзацев и привязка страницы к тексту
         renderReadingPages: renderReadingPages,
         readingPageAnchor: readingPageAnchor,
-        readingApplyAnchor: readingApplyAnchor
+        readingApplyAnchor: readingApplyAnchor,
+        // ширина текста чтения в процентах от ширины рабочего поля (110% = во всю ширину)
+        READ_TEXT_WIDTH_DEF: READ_TEXT_WIDTH_DEF,
+        READ_TEXT_WIDTH_MIN: READ_TEXT_WIDTH_MIN,
+        READ_TEXT_WIDTH_MAX: READ_TEXT_WIDTH_MAX,
+        READ_TEXT_WIDTH_STEP: READ_TEXT_WIDTH_STEP,
+        readingTextWidthPct: readingTextWidthPct,
+        readingColumns: readingColumns
     };
 
     VLog.log('[VissortCore] installed. Functions:', Object.keys(global.VissortCore).length);
