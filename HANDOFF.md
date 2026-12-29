@@ -176,6 +176,13 @@
 > шрифт под 0.4, страниц стало больше, остались на 2-й; «Вижу хорошо» → V 0.5, шрифт и страницы как были, снова 2-я;
 > снятая галочка — поле выключено, текст на всю зону). Прогон: `npx playwright test` — **101 passed / 2 skipped**
 > (103 теста), `npm run lint` — 0 errors (224 warnings), `npm run test:node` — 47 pass.
+>
+> **Текст чтения по ширине (29.12.2026):** «надо форматировать текст с выравниванием слева и справа» —
+> в `#reading-content` добавлены `text-align: justify` + `text-justify: inter-word` во всех четырёх страницах с
+> чтением (`admin.html`, `clinic.html`, `player.html`, `user.html`); в JS выравнивание не перебивается (инлайн-стилей
+> `text-align` у текста чтения нет). Проверки добавлены в существующие тесты: `tests/editor.spec.js` (▶ «Чтение» —
+> `getComputedStyle` текста и абзаца = `justify`), `tests/reading.spec.js` (текст из сценария — `justify`).
+> Прогон: `tests/reading.spec.js` — 5 passed; `tests/editor.spec.js` — 17 passed / 1 skipped.
 
 ---
 

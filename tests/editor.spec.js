@@ -892,6 +892,8 @@ test.describe('Воспроизведение чтения — admin.html', () =
             const cnt = document.getElementById('reading-content');
             return {
                 text: cnt.textContent,
+                align: getComputedStyle(cnt).textAlign,
+                alignP: getComputedStyle(cnt.querySelector('p') || cnt).textAlign,
                 font: cnt.style.fontFamily,
                 weight: cnt.style.fontWeight,
                 fontSize: cnt.style.fontSize,
@@ -919,6 +921,8 @@ test.describe('Воспроизведение чтения — admin.html', () =
         expect(read.toolbar, 'панель листания видна').toBe('flex');
         expect(read.stimEmpty, 'стимул в чтении не рисуется').toBe(true);
         expect(read.arrows, 'стрелки направлений скрыты').toBe('none');
+        expect(read.align, 'текст чтения по ширине').toBe('justify');
+        expect(read.alignP, 'абзацы чтения по ширине').toBe('justify');
 
         // Время показа вышло — чтение закрылось и ▶ пошёл по связи к «Стимулу».
         await page.waitForFunction((sid) => window.AppPlayer.getState()?.nodeId === sid, ids.stimId, {

@@ -176,6 +176,10 @@ test.describe('Reading — player.html', () => {
         });
 
         expect(content).toContain('Первое предложение');
+        expect(
+            await page.evaluate(() => getComputedStyle(document.getElementById('reading-content')).textAlign),
+            'текст чтения по ширине (слева и справа)'
+        ).toBe('justify');
     });
 
     test('toolbar чтения видим при активном чтении', async ({ page }) => {
