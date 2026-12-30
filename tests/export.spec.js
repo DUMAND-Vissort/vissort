@@ -1,5 +1,6 @@
-// Выгрузка облачных списков в Excel (admin.html): кнопки «⬇ Пользователи», «⬇ Сценарии»,
-// «⬇ Результаты», «⬇ Результаты пользователя». Проверяем: кнопки в шапке, скачивание .xlsx
+// Выгрузка облачных списков в Excel (admin.html): иконочные кнопки шапки 👤 (`#btn-export-users`),
+// 🗂 (`#btn-export-scenarios`), 📊 (`#btn-export-results`), 🧾 (`#btn-export-user-results` —
+// результаты одного пользователя). Проверяем: кнопки в шапке, скачивание .xlsx
 // (профили, сценарии, результаты тренировок одной таблицей с Email и ФИО, результаты одного
 // пользователя по введённому имени), содержимое листа (заголовки + строки),
 // уведомление при пустом облаке / неизвестном имени, а также новую раскладку шапки —
@@ -137,6 +138,37 @@ test.describe('Экспорт списков в Excel — admin.html', () => {
         await expect(page.locator('#btn-export-scenarios')).toBeVisible();
         await expect(page.locator('#btn-export-results')).toBeVisible();
         await expect(page.locator('#btn-export-user-results')).toBeVisible();
+    });
+
+    test('кнопки выгрузки — иконочные, размером как остальные кнопки шапки', async ({ page }) => {
+        const boxes = await page.evaluate(() => {
+            const ids = [
+                'btn-save',
+                'btn-library',
+                'btn-export-users',
+                'btn-export-scenarios',
+                'btn-export-results',
+                'btn-export-user-results'
+            ];
+            return ids.map((id) => {
+                const el = document.getElementById(id);
+                const r = el.getBoundingClientRect();
+                return {
+                    id,
+                    w: Math.round(r.width),
+                    h: Math.round(r.height),
+                    icon: el.classList.contains('btn-icon'),
+                    text: el.textContent.trim()
+                };
+            });
+        });
+        const ref = boxes[0];
+        for (const b of boxes.slice(1)) {
+            expect(b.icon, b.id + ' — класс btn-icon').toBe(true);
+            expect(b.h, b.id + ' — высота как у остальных кнопок').toBe(ref.h);
+            expect(b.w, b.id + ' — ширина как у иконочных кнопок шапки').toBeLessThanOrEqual(ref.w + 2);
+            expect([...b.text].length, b.id + ' — одна иконка без подписи').toBeLessThanOrEqual(2);
+        }
     });
 
     test('вторая строка шапки (Диоптрии/Возраст) скрыта', async ({ page }) => {
