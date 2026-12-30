@@ -1,7 +1,10 @@
 # Vissort — карта проекта (PROJECT-MAP)
 
 > Полная карта архитектуры после Фаз 0–4.
-> Актуально на: 2026-10-11.
+> ⚠️ Исторический срез: актуально на 2026-10-11. Имена файлов и API с тех пор менялись (`app-player-preview.js` удалён,
+> `player-graph.js` стал хостом над `player-engine.js`, появились `app-export.js`, `vissort-dialog.js`,
+> `player-core.js`, `vissort-onboarding.js` и др.).
+> Актуальные документы: `HANDOFF.md` (блок «🚀 Точка входа»), `docs/ARCHITECTURE.md`, `docs/CONTEXT.md`.
 > Связанные документы: HOW-TO-NEW-CHAT.md, PLAN.md, TODO.md, DEPLOY.md.
 > Устаревшее: ARCHITECTURE.md (до Фазы 1), HANDOFF.md (до 10.10.2026).
 

@@ -1,5 +1,48 @@
 # Vissort — HANDOFF (актуально на 29.12.2026)
 
+> ## 🚀 Точка входа для нового чата (29.12.2026, HEAD `217e5d0`)
+>
+> **Состояние:** ветка `main`, рабочее дерево чистое, всё запушено (`origin/main` = `217e5d0`). Прод — GitHub Pages
+> (vissort.com). SW cache-first для JS → клиентам после деплоя нужен второй refresh; `CACHE_VERSION` поднимает бот
+> (`chore: bump SW cache [skip ci]`), поэтому перед push — `git fetch` + `git rebase origin/main`.
+>
+> **Проверка на этот момент:** `npm run lint` — 0 errors (224 warnings); `npm run test:node` — 59 pass / 0 fail;
+> `npx playwright test` — **122 passed / 2 skipped** (124 теста, 16 файлов `tests/*.spec.js`). CI
+> (`.github/workflows/test.yml`): `npm run lint` → `npm run test:node` → `npx playwright test`.
+>
+> **Последние три задачи — кнопки выгрузки в Excel в шапке админки** (`app-export.js`, `window.AppExport`; данные
+> берутся из облака: `Data.fetchCloudUsers/fetchCloudScenarios/fetchCloudResults`):
+> - `d8d060c` — `#btn-export-results`: все результаты тренировок одной таблицей, `test_results` + `profiles`
+>   через `mergeResults` (Email, ФИО), лист «Результаты», файл `Результаты_YYYY-MM-DD.xlsx`.
+> - `070e2bd` — `#btn-export-user-results`: `VissortDialog.prompt` спрашивает email/ФИО, `findUser()` (сначала
+>   точное совпадение email, затем ФИО/ID, затем вхождение подстроки; без учёта регистра), `test_results`
+>   фильтруются по `user_id`, лист «Результаты <ФИО>», файл `Результаты_<ФИО или email>_YYYY-MM-DD.xlsx`
+>   (`fileSafe`), пустой ввод / пользователь не найден / нет записей → уведомление, файл не создаётся.
+>   `exportList` принимает `sheetName`/`filePrefix`/`emptyText` как значение или функцию от строк (`val()`).
+> - `217e5d0` — все четыре кнопки выгрузки переведены на `btn-icon` (26×26, как остальные кнопки шапки), подписи
+>   переехали в `title`: `#btn-export-users` 👤, `#btn-export-scenarios` 🗂, `#btn-export-results` 📊,
+>   `#btn-export-user-results` 🧾. Inline `font-size: 12px` убран.
+> - Тесты выгрузок — `tests/export.spec.js` (13, мок облака + чтение листа из zip), разбор xlsx — `tests/node/xlsx.test.mjs`.
+>
+> **В силе с прошлых сессий:** `#protocol-panel` скрыт в `admin.html` (в `clinic.html` оставлен — на нём `tests/clinic.spec.js`);
+> в шапке порядок «📚 Открыть (Библиотека) → 💾 Сохранить»; CDN-хвост закрыт (`tests/no-cdn.spec.js`), `face-api.min.js`,
+> `models/*` и шрифт Сивцева — локальные; плеер пациента `user.html` под тестами (`tests/user.spec.js`).
+>
+> **Бэклог (детали — в §🎯 Бэклог), ничего не начато:** П2 — калибровка/изолюминантность ЖС; П3 — периферийные точки
+> и `READING` в плеере редактора; П4 — Габор в основном редакторе; П5 — идеи.
+>
+> **Возможные следующие просьбы владельца:** вернуть текстовые подписи на кнопках выгрузки (тогда они шире остальных
+> кнопок шапки — компромисс обсуждён 29.12.2026), фильтр/диапазон дат в выгрузках, отдельные листы по узлам.
+>
+> **Как работать (правила владельца):** в ответе только итог — результат → файлы/коммит → проверка (команда и её
+> итог) → что осталось; без планов, рассуждений, пересказа прочитанных файлов и диффов. Один коммит = одна задача,
+> сообщение на русском. После правок: `npm run lint` (0 errors), точечные спеки, затем полный `npx playwright test`.
+> Терминал VS Code периодически теряет shell integration — длинные прогоны писать в файл
+> (`npx playwright test > pw.txt 2>&1`) и читать результат из файла; флак `reading.spec.js` (грабли №18) —
+> перезапустить, а не «лечить».
+
+---
+
 > **Релиз 25.12.2026: ветка влита в `main` и выложена на vissort.com** (merge-коммит `c71184c`, бот поднял `CACHE_VERSION`
 > → `vissort-20261225-c71184c`). Проверено на проде: `admin.html` грузит `player-core.js → vissort-stimulus.js →
 > player-engine.js → app-player.js`, `AppPlayerPreview` = `undefined`, `[AppPlayer] loaded (v12 …)`, `[app] init() failed`
@@ -704,7 +747,7 @@
 ## ✅ Регламент проверки после правок
 
 1. `node --check app.js`, `node --check app-inspector.js`, `node --check app-player.js`, `node --check player-engine.js`, `node --check vissort-stimulus.js`, `node --check vissort-core.js`.
-2. Автотесты: `npx playwright test` (сервер поднимается сам на :5500) — **96 passed / 2 skipped** (98 тестов, 15 файлов) на 29.12.2026; в одном прогоне возможен флак `reading.spec.js` «старт открывает viewport чтения» — тогда перезапуск `npx playwright test --last-failed` даёт 7/7 (грабли №18); с заданными `TEST_EMAIL`/`TEST_PASSWORD` — 97 passed / 1 skipped (полный прогон идёт в любом окружении: `supabase.min.js`, `jszip.min.js`, `face-api.min.js`, `models/*` и шрифт Сивцева — локальные, см. §12); `npm run test:node` — 47 passed; `npm run lint` — 0 errors (224 warnings `no-unused-vars`). В CI (`test.yml`) эти три команды идут подряд: `npm run lint` → `npm run test:node` → `npx playwright test`. Плеер пациента — `tests/user.spec.js` (9 тестов, мок Supabase; два последних — мастер калибровки камеры).
+2. Автотесты: `npx playwright test` (сервер поднимается сам на :5500) — **122 passed / 2 skipped** (124 теста, 16 файлов) на 29.12.2026; в одном прогоне возможен флак `reading.spec.js` «старт открывает viewport чтения» — тогда перезапуск `npx playwright test --last-failed` даёт 7/7 (грабли №18); с заданными `TEST_EMAIL`/`TEST_PASSWORD` пропускается меньше тестов (полный прогон идёт в любом окружении: `supabase.min.js`, `jszip.min.js`, `face-api.min.js`, `models/*` и шрифт Сивцева — локальные, см. §12); `npm run test:node` — 59 passed; `npm run lint` — 0 errors (224 warnings `no-unused-vars`). В CI (`test.yml`) эти три команды идут подряд: `npm run lint` → `npm run test:node` → `npx playwright test`. Плеер пациента — `tests/user.spec.js` (9 тестов, мок Supabase; два последних — мастер калибровки камеры).
 3. Живой браузер (Live Server) → `admin.html` → консоль: `[zoom] installed`, `[new] installed`, без `[fix]` и без `[app] init() failed`.
 4. Стимул → «🎨 Цвет, яркость и динамика» → ползунок контраста −60…+60 → поля яркостей меняются на глазах; «💾 Применить» → плеер: соотношение стимул/фон видно. В списке «цвет / D» первые два пункта — ⚪ Белый и ⚫ Чёрный (вне шкалы, без диоптрий).
 5. «⚡ Динамика» снять → масштаб/яркость конца скрыты, старт/тайминги/шаг/режим активны, списки цветов старт/конец активны (в каждом первыми идут ⚪ Белый и ⚫ Чёрный); ▶: «Задержка 1» — пустой экран, «Показ» — стимул на экране, «Ожидание ответа» — стимул скрыт (ответ ещё принимается), «Задержка 2» — пусто.

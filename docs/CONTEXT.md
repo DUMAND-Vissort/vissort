@@ -1,9 +1,9 @@
 # Vissort — контекст (CONTEXT)
 
 > Единый источник инструкций: что за проект, как работать, грабли.
-> Актуально на 29.12.2026 (детали — `HANDOFF.md`, `docs/ARCHITECTURE.md`). Тесты: 96 passed + 2 skipped (Playwright), 47 — `npm run test:node`.
-> Связанные: `docs/PROJECT-MAP.md` (архитектура), `docs/NOTES.md` (журнал решений), `docs/IDEAS.md` (идеи).
-> **Для нового чата:** приложить `CONTEXT.md` + `PROJECT-MAP.md` + `NOTES.md`.
+> Актуально на 29.12.2026 (детали — `HANDOFF.md`, `docs/ARCHITECTURE.md`). Тесты: 122 passed + 2 skipped (Playwright, 16 файлов), 59 — `npm run test:node`, `npm run lint` — 0 errors.
+> Связанные: `docs/ARCHITECTURE.md` (актуальная карта модулей), `docs/NOTES.md` (журнал решений), `docs/IDEAS.md` (идеи), `docs/PROJECT-MAP.md` (исторический срез 11.10.2026 — имена файлов там устарели).
+> **Для нового чата:** приложить `HANDOFF.md` (блок «🚀 Точка входа для нового чата» вверху) + `CONTEXT.md` + `docs/ARCHITECTURE.md`; `docs/PROJECT-MAP.md` — только как историю.
 
 ## 1. Что такое Vissort
 
