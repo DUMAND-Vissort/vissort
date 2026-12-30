@@ -408,3 +408,114 @@ test.describe('User — калибровка камеры (user.html)', () => {
         await expect(page.locator('#btn-player')).toBeEnabled();
     });
 });
+
+// --- 🧪 «Тест в плеере»: admin.html (app.js) кладёт граф редактора в
+// localStorage['vissort_test_scenario'] и открывает user.html?test=1.
+// Регрессия: player-scenarios.loadTestScenario читал только vissort_last_scenario
+// (его никто не пишет) и «последний по updated_at» из IndexedDB — в плеере открывался
+// чужой, последний сохранённый сценарий вместо того, что открыт в редакторе.
+test.describe('User — «Тест в плеере» (?test=1)', () => {
+    const editorPayload = {
+        name: 'Из редактора',
+        graph: {
+            nodes: [
+                {
+                    id: 'n1',
+                    nodeType: 'STIMULUS',
+                    x: 100,
+                    y: 100,
+                    width: 240,
+                    height: 120,
+                    name: 'Узел редактора',
+                    stimType: 'LETTER_E',
+                    stimAcuity: 0.5,
+                    stimDistance: 1,
+                    stimPPI: 96,
+                    stimR: 255,
+                    stimG: 255,
+                    stimB: 255,
+                    bgR: 0,
+                    bgG: 0,
+                    bgB: 0,
+                    delay1: 0,
+                    duration: 2000,
+                    response: 0,
+                    delay2: 500,
+                    seriesCount: 1,
+                    seriesSize: 1,
+                    seriesThreshold: 1,
+                    showFieldBorder: true,
+                    isStart: true,
+                    isActive: true
+                }
+            ],
+            connections: [],
+            books: {}
+        },
+        trainingType: 'single',
+        distances: { general: 1 },
+        blink: { enabled: false }
+    };
+
+    test.beforeEach(async ({ page }) => {
+        await page.addInitScript(
+            ([payload]) => {
+                localStorage.setItem('vissort_test_scenario', JSON.stringify(payload));
+                // «Последний» сценарий — чужой: в плеер он попадать не должен.
+                localStorage.setItem(
+                    'vissort_last_scenario',
+                    JSON.stringify({
+                        id: 'other',
+                        name: 'Чужой сценарий',
+                        params: { trainingType: 'single', seriesSize: 6, seriesCount: 5 }
+                    })
+                );
+                localStorage.setItem('vissort_cam_preview', '0');
+            },
+            [editorPayload]
+        );
+        await page.goto('/user.html?test=1');
+        await killOnboarding(page);
+        await waitPlayerReady(page);
+    });
+
+    test('открывается сценарий из редактора, а не последний сохранённый', async ({ page }) => {
+        await expect(page.locator('#hdr-scenario')).toHaveText('Из редактора');
+
+        const st = await page.evaluate(() => {
+            const sc = window.PlayerState && window.PlayerState.userScenario;
+            const n = sc && sc.params && sc.params.graph && sc.params.graph.nodes && sc.params.graph.nodes[0];
+            return { name: sc && sc.name, nodeId: n && n.id, nodeName: n && n.name };
+        });
+        expect(st.name).toBe('Из редактора');
+        expect(st.nodeId).toBe('n1');
+        expect(st.nodeName).toBe('Узел редактора');
+    });
+
+    test('«Начать» играет узел из редактора', async ({ page }) => {
+        await page.click('#btn-player');
+
+        await page.waitForFunction(
+            () => window.PlayerState && window.PlayerState.graphActive === true,
+            { timeout: 10000 }
+        );
+
+        const g = await page.evaluate(() => ({
+            count: (window.PlayerState.gNodes || []).length,
+            name: window.PlayerState.gNodes && window.PlayerState.gNodes[0] && window.PlayerState.gNodes[0].name
+        }));
+        expect(g.count).toBe(1);
+        expect(g.name).toBe('Узел редактора');
+
+        await page.waitForFunction(
+            () => {
+                const stim = document.getElementById('stim');
+                return stim && stim.querySelector('svg');
+            },
+            { timeout: 15000 }
+        );
+
+        await page.click('#btn-player-stop');
+        await waitPlayerReady(page);
+    });
+});

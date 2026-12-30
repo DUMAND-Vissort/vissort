@@ -115,9 +115,33 @@
             '</tr></thead><tbody>' + rows + '</tbody></table>';
     }
 
-    // ==== Тестовый сценарий (?test=1): последний из IndexedDB / localStorage ====
+    // ==== Тестовый сценарий (?test=1) ====
+    // 1. Сценарий из редактора: кнопка 🧪 («Тест в плеере», app.js) кладёт текущий граф
+    //    в localStorage['vissort_test_scenario'] — { name, graph, trainingType, distances, blink }.
+    //    Играть должен именно он; до этого читался vissort_last_scenario / последний из
+    //    IndexedDB, поэтому в плеере открывался чужой (последний сохранённый) сценарий.
+    // 2. localStorage: последний сценарий (быстрый путь)
+    // 3. IndexedDB: последний по updated_at
     async function loadTestScenario() {
-        // 1. localStorage: последний сценарий (быстрый путь)
+        try {
+            var testRaw = localStorage.getItem('vissort_test_scenario');
+            if (testRaw) {
+                var payload = JSON.parse(testRaw);
+                if (payload && payload.graph && Array.isArray(payload.graph.nodes) && payload.graph.nodes.length) {
+                    // params — тот же вид, что у сценария из облака: плеер читает params.graph,
+                    // params.trainingType и т.д. (player-session.startPlayer).
+                    return [
+                        {
+                            id: '__test__',
+                            name: payload.name || 'Тест из редактора',
+                            params: payload,
+                            trainingType: payload.trainingType || 'single'
+                        }
+                    ];
+                }
+            }
+        } catch (_) {}
+        // 2. localStorage: последний сценарий (быстрый путь)
         try {
             var raw = localStorage.getItem('vissort_last_scenario');
             if (raw) {
@@ -125,7 +149,7 @@
                 if (parsed) return [parsed];
             }
         } catch (_) {}
-        // 2. IndexedDB: последний по updated_at
+        // 3. IndexedDB: последний по updated_at
         if (global.Data && global.Data.getScenarios) {
             try {
                 var list = await global.Data.getScenariosLocal();

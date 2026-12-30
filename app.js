@@ -1104,6 +1104,9 @@ function init() {
     // Кнопка теста в player.html (?test=1)
     document.getElementById('btn-test')?.addEventListener('click', () => {
         const payload = {
+            // Имя — в шапке плеера (user.html): файл сценария без .json, иначе «Тест из редактора».
+            name:
+                (window._currentScenarioFileName || '').replace(/\.json$/i, '') || 'Тест из редактора',
             graph: {
                 nodes: JSON.parse(JSON.stringify(nodes)),
                 connections: JSON.parse(JSON.stringify(connections)),
