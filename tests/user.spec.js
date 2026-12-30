@@ -583,3 +583,115 @@ test.describe('User — «Тест в плеере»: без калибровк�
         await expect(page.locator('#btn-logout')).toHaveText('В редактор');
     });
 });
+
+// Владелец (30.12.2026): «включена адаптивная острота зрения — размер стимула не
+// меняется при изменении дистанции». «Живой стимул» (ЖС) играет ядро
+// (vissort-core.playDynamicStimulus), и база размера там считалась по
+// stimAcuity/stimDistance узла: измеренная камера дистанция (curDistanceM, как
+// effectiveDistance у статики) и адаптивная острота узла (gNodeAcuityCurrent)
+// не учитывались — размер замирал. Теперь база — как у статики.
+test.describe('User — «Тест в плеере»: ЖС, размер по измеренной дистанции', () => {
+    test('размер ЖС-стимула считается по дистанции камеры', async ({ page }) => {
+        test.setTimeout(60000);
+        await page.addInitScript(() => {
+            localStorage.setItem(
+                'vissort_test_scenario',
+                JSON.stringify({
+                    name: 'ЖС и дистанция',
+                    graph: {
+                        nodes: [
+                            {
+                                id: 'n1',
+                                nodeType: 'STIMULUS',
+                                x: 100,
+                                y: 100,
+                                width: 240,
+                                height: 120,
+                                name: 'ЖС узел',
+                                stimType: 'LETTER_E',
+                                stimDirection: 'вверх',
+                                stimAcuity: 0.5,
+                                stimDistance: 1,
+                                stimPPI: 96,
+                                stimR: 255,
+                                stimG: 255,
+                                stimB: 255,
+                                bgR: 0,
+                                bgG: 0,
+                                bgB: 0,
+                                duration: 6000,
+                                seriesCount: 1,
+                                seriesSize: 1,
+                                seriesThreshold: 1,
+                                showFieldBorder: true,
+                                isStart: true,
+                                isActive: true,
+                                params: {
+                                    stimulusDynamic: {
+                                        active: true,
+                                        frames: [
+                                            {
+                                                lifecycle: {
+                                                    delay1: 0,
+                                                    duration: 5,
+                                                    responseTime: 0,
+                                                    delay2: 0
+                                                },
+                                                stim: {
+                                                    startD: 0,
+                                                    endD: 0,
+                                                    startBright: 100,
+                                                    endBright: 100,
+                                                    startSize: 100,
+                                                    endSize: 100
+                                                },
+                                                bg: {
+                                                    startD: 0,
+                                                    endD: 0,
+                                                    startBright: 0,
+                                                    endBright: 0
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            }
+                        ],
+                        connections: [],
+                        books: {}
+                    },
+                    trainingType: 'single',
+                    ppi: 96
+                })
+            );
+            localStorage.setItem('vissort_cam_preview', '0');
+            localStorage.setItem(
+                'vissort_device_calib',
+                JSON.stringify({ 'test-fp': { ppi: 96, focalLengthPx: 700 } })
+            );
+            sessionStorage.setItem('vissort_fp', 'test-fp');
+        });
+        await page.goto('/user.html?test=1');
+        await waitPlayerReady(page);
+        const expected = await page.evaluate(() => {
+            // «Камера» насчитала 2 м — размер считается по ней, а не по 1 м узла
+            window.PlayerState.curDistanceM = 2;
+            return {
+                declared1m: window.VissortCore.acuityToSizePx(0.5, 1, 96),
+                measured2m: window.VissortCore.acuityToSizePx(0.5, 2, 96)
+            };
+        });
+        expect(expected.declared1m, 'размеры на 1 м и 2 м различаются').not.toBe(expected.measured2m);
+
+        await page.click('#btn-player');
+        await page.waitForFunction(() => !!document.querySelector('#stim svg'), null, { timeout: 15000 });
+        const width = await page.evaluate(() => {
+            const s = document.querySelector('#stim svg');
+            return s ? Math.round(s.getBoundingClientRect().width) : 0;
+        });
+        expect(width, 'размер ЖС по измеренной дистанции 2 м').toBe(expected.measured2m);
+
+        await page.click('#btn-player-stop');
+        await waitPlayerReady(page);
+    });
+});

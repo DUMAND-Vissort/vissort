@@ -814,7 +814,18 @@
         // по остроте/дистанции/PPI. Раньше здесь брались 80 % контейнера, поэтому при
         // включении «Динамики» стимул скачком вырастал (100 % кадра ≠ 100 % статики).
         // Множитель кадра (startSize → endSize, %) применяется дальше через stimSizeScale.
-        var eff = acuityToSizePx(num(node.stimAcuity, 1.0), num(node.stimDistance, 1), num(node.stimPPI, 96));
+        // Острота — адаптивная узла (state.gNodeAcuityCurrent, её ведёт плеер графа),
+        // дистанция — измеренная камерой (state.curDistanceM, как effectiveDistance у
+        // статики), иначе объявленная узлом: без этого ЖС не реагировал ни на адаптацию
+        // остроты, ни на смену дистанции — размер замирал на V старт и дистанции узла.
+        var dynAcuity = state.gNodeAcuityCurrent != null ? state.gNodeAcuityCurrent : num(node.stimAcuity, 1.0);
+        var declaredDist = num(node.stimDistance, 1);
+        var curDist = state.curDistanceM;
+        var dynDist =
+            typeof curDist === 'number' && isFinite(curDist) && curDist > 0.2 && curDist < 10
+                ? curDist
+                : declaredDist;
+        var eff = acuityToSizePx(dynAcuity, dynDist, num(node.stimPPI, 96));
         var baseNode = JSON.parse(JSON.stringify(node));
 
         // ==================== ЦВЕТ = ХРОМАТИЧЕСКАЯ ШКАЛА (LCA) ====================

@@ -1237,4 +1237,105 @@ test.describe('Сценарий в инспекторе: проигрывани�
             'случайный сдвиг внутри клетки новый на каждом шаге'
         ).toBeGreaterThan(1);
     });
+
+    // Размер стимула в ▶ — по измеренной камере дистанции и адаптивной остроте узла.
+    // Регрессия (владелец, 30.12.2026): «включена адаптивная острота зрения — размер
+    // стимула не меняется при изменении дистанции». Движок брал stimAcuity/stimDistance
+    // узла (host.metrics не задавался), поэтому измеренная дистанция не влияла на
+    // размер, адаптивная острота в ▶ не работала вовсе (nodeAcuityCurrent не велась),
+    // а авто-пересчёт при смене дистанции (app-blink-camera.recalcSizesForNewDistance)
+    // ничего не находил: currentPlayingNodeId не выставлялся.
+    test('размер стимула — по измеренной дистанции и адаптивной остроте', async ({ page }) => {
+        await openAdmin(page);
+        await addStimNode(page);
+        await setFields(page, {
+            'dyn-delay1': 0,
+            'dyn-duration': 3,
+            'dyn-response': 0,
+            'dyn-delay2': 0,
+            // значения селектов — строки вида «1.0» (String(1.0) === '1' опцию не находит)
+            'inp-acuity': '0.5',
+            'inp-end-acuity': '1.0',
+            'inp-acuity-step': 0.1,
+            'inp-distance': 3
+        });
+        await page.check('#inp-adaptive-acuity');
+        await page.click('#inp-apply');
+        await page.waitForTimeout(300);
+
+        const cfg = await page.evaluate(() => {
+            const V = window.VissortCore;
+            const n = window.AppState.nodes[0];
+            Object.assign(n, {
+                seriesSize: 1,
+                seriesThreshold: 1,
+                seriesCount: 2, // 2 серии: после успешной V растёт и следующий показ меньше
+                directionMode: 'fixed',
+                stimDirectionFixed: 'вверх',
+                isStart: true,
+                isActive: true
+            });
+            return {
+                acuity: n.stimAcuity,
+                distance: n.stimDistance,
+                adaptive: n.adaptiveAcuity,
+                declared3m: V.acuityToSizePx(0.5, 3, 96),
+                measured1m: V.acuityToSizePx(0.5, 1, 96),
+                adapted1m: V.acuityToSizePx(0.6, 1, 96),
+                measured2m: V.acuityToSizePx(0.6, 2, 96)
+            };
+        });
+        expect(cfg.acuity, 'V старт из инспектора').toBe(0.5);
+        expect(cfg.distance, 'дистанция узла из инспектора').toBe(3);
+        expect(cfg.adaptive, 'галочка «Адаптивная острота»').toBe(true);
+        expect(cfg.declared3m, 'размеры на 3 м и 1 м различаются').not.toBe(cfg.measured1m);
+
+        // Камера редактора измеряет 1 м — размер считается по ней, а не по 3 м узла.
+        await page.evaluate(() => {
+            window.currentDistanceMeters = 1;
+        });
+        const svgWidth = () =>
+            page.evaluate(() => {
+                const s = document.querySelector('#stim svg');
+                return s ? Math.round(s.getBoundingClientRect().width) : 0;
+            });
+        const waitWidth = (w) =>
+            page.waitForFunction(
+                (want) => {
+                    const s = document.querySelector('#stim svg');
+                    return !!s && Math.round(s.getBoundingClientRect().width) === want;
+                },
+                w,
+                { timeout: 10000 }
+            );
+
+        await page.click('#btn-player');
+        await waitWidth(cfg.measured1m);
+        expect(await svgWidth(), 'размер по измеренной дистанции 1 м, а не по 3 м').toBe(cfg.measured1m);
+        expect(
+            await page.evaluate(() => window.AppState.currentPlayingNodeId),
+            'текущий узел известен авто-пересчёту'
+        ).toBeTruthy();
+
+        // Верный ответ: серия зачтена → адаптивная острота 0.5 → 0.6, показ меньше.
+        await page.keyboard.press('ArrowUp');
+        await waitWidth(cfg.adapted1m);
+        expect(await page.evaluate(() => window.AppState.nodeAcuityCurrent), 'V выросла').toBe(0.6);
+
+        // Смена дистанции на ходу: авто-пересчёт перерисовывает стимул от адаптивной V.
+        await page.evaluate(() => {
+            window.currentDistanceMeters = 2;
+            window.AppBlinkCamera.recalcSizesForNewDistance();
+        });
+        expect(
+            await page.evaluate(() => +document.querySelector('#stim svg').getAttribute('width')),
+            'авто-пересчёт: V 0.6 на 2 м'
+        ).toBe(cfg.measured2m);
+
+        await page.click('#btn-exit-player');
+        expect(
+            await page.evaluate(() => window.AppState.currentPlayingNodeId),
+            'после выхода текущего узла нет'
+        ).toBeNull();
+    });
 });

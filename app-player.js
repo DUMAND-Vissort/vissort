@@ -377,6 +377,16 @@
         }
 
         function onEvent(type, payload) {
+            if (type === 'node-started') {
+                // Текущий узел и стартовая острота — как в плеере пациента
+                // (player-graph: node-started): по ним считаются размер стимула
+                // (host.metrics) и авто-пересчёт при смене дистанции
+                // (app-blink-camera.recalcSizesForNewDistance).
+                const n = rawById.get(String(payload.nodeId)) || null;
+                global.currentPlayingNodeId = payload.nodeId;
+                global.nodeAcuityCurrent = Math.max(0.1, Math.min(1.0, (n && n.stimAcuity) || 1.0));
+                return;
+            }
             if (type === 'stimulus') {
                 lastStimulus = payload;
                 decorate(payload);
@@ -420,6 +430,24 @@
             }
             if (type === 'series-finished') {
                 console.log(`[app-player] Серия завершена: ${payload.nodeId}, исход: ${payload.outcome}`);
+                // Адаптивная острота зрения узла — та же арифметика, что в плеере
+                // пациента (player-graph: series-finished): успешная серия поднимает V
+                // к «V цель», неуспешная опускает к «V старт» на «Шаг V». От V зависит
+                // размер стимула (host.metrics → acuity).
+                const n = rawById.get(String(payload.nodeId)) || null;
+                if (n && n.adaptiveAcuity !== false) {
+                    const cur = Number(global.nodeAcuityCurrent) || n.stimAcuity || 1.0;
+                    const step = n.acuityStep || 0.1;
+                    if (payload.ok === true) {
+                        const eA = n.endAcuity != null ? n.endAcuity : n.stimAcuity || 1.0;
+                        if (cur < eA)
+                            global.nodeAcuityCurrent = Math.min(eA, Math.round((cur + step) * 10) / 10);
+                    } else {
+                        const sA = n.stimAcuity || 1.0;
+                        if (cur > sA)
+                            global.nodeAcuityCurrent = Math.max(sA, Math.round((cur - step) * 10) / 10);
+                    }
+                }
                 return;
             }
             if (type === 'session-finished') {
@@ -1130,7 +1158,24 @@
             raf: (fn) => requestAnimationFrame(fn),
             cancelRaf: (id) => cancelAnimationFrame(id),
             random: Math.random,
-            // Острота/дистанция/PPI берутся из узла (как в v10): host.metrics не задаём.
+            // Размер стимула — как у пациента (player-graph.hostMetrics): острота
+            // узла адаптивная (nodeAcuityCurrent, её ведут node-started и
+            // series-finished ниже), дистанция — измеренная камерой, если она есть
+            // (currentDistanceMeters), иначе объявленная узлом. Пока метрик не было,
+            // движок брал stimAcuity/stimDistance, и при смене дистанции (камера
+            // редактора) размер стимула не менялся.
+            metrics: () => {
+                const A = global.AppState || {};
+                const st = engine ? engine.getState() : null;
+                const n = (st && rawById.get(String(st.nodeId))) || null;
+                const acuity = A.nodeAcuityCurrent != null ? A.nodeAcuityCurrent : (n && n.stimAcuity) || 1.0;
+                const measured = A.currentDistanceMeters;
+                const dist =
+                    typeof measured === 'number' && isFinite(measured) && measured > 0.2 && measured < 10
+                        ? measured
+                        : (n && n.stimDistance) || 1;
+                return { acuity, distanceM: dist, ppi: (n && n.stimPPI) || A.screenPPI || 96 };
+            },
             acuityToSizePx: (acuity, distance, ppi) =>
                 global.VissortCore.acuityToSizePx(acuity, distance, ppi),
             // Тайминги шага ЖС — из тех же мс-полей узла (frameTimingMs), что и у
@@ -1443,6 +1488,9 @@
             if (readFinishBtn) readFinishBtn.removeEventListener('click', onReadFinishClick);
             if (stim) stim.style.filter = 'none';
             engine.stop(); // снимает таймеры и кадр ЖС, скрывает стимул
+            // Авто-пересчёт размера при смене дистанции (камера редактора) работает
+            // по текущему узлу — после ▶ его быть не должно.
+            global.currentPlayingNodeId = null;
         }
 
         function cleanupUi() {
