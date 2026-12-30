@@ -144,6 +144,31 @@ test.describe('Editor — admin.html', () => {
         expect(found.nodeCount).toBe(2);
     });
 
+    // Владелец (30.12.2026): активный сценарий не должен теряться при перезагрузке
+    // и переоткрытии редактора (в т.ч. после «Тест в плеере» → «В редактор»). Холст
+    // автосохраняется в IndexedDB (app-scenarios.js: scheduleDraftSave / restoreDraft).
+    test('активный сценарий переживает перезагрузку редактора (черновик)', async ({ page }) => {
+        await page.click('#btn-add-stim');
+        await page.waitForTimeout(1100); // отложенная запись черновика (0.7 с)
+        const before = await page.evaluate(() => ({
+            nodes: (window.AppState.nodes || []).length,
+            names: (window.AppState.nodes || []).map((n) => n.name)
+        }));
+        expect(before.nodes).toBe(1);
+
+        await page.reload();
+        await page.waitForSelector('#main-layout', { state: 'visible', timeout: 20000 });
+        await page.waitForFunction(() => (window.AppState?.nodes || []).length > 0, { timeout: 10000 });
+
+        const after = await page.evaluate(() => ({
+            nodes: (window.AppState.nodes || []).length,
+            names: (window.AppState.nodes || []).map((n) => n.name)
+        }));
+        expect(after.nodes).toBe(1);
+        expect(after.names).toEqual(before.names);
+        expect(await page.locator('.scenario-node').count()).toBe(1);
+    });
+
     test('кнопка 🆕 очищает холст', async ({ page }) => {
         await page.click('#btn-add-stim');
         await page.waitForTimeout(200);

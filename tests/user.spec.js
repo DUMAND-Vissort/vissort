@@ -519,3 +519,67 @@ test.describe('User — «Тест в плеере» (?test=1)', () => {
         await waitPlayerReady(page);
     });
 });
+
+// Владелец (30.12.2026): в «Тесте в плеере» показ «сильно тормозил». Тест-режим шёл
+// тем же путём, что и пациент: мастер калибровки (для фиктивного __test__ калибровки
+// нет) и камера. После прохождения мастера калибровка сохранялась под fp|__test__,
+// и следующие запуски тест-плеера поднимали камеру — цикл tinyFaceDetector на CPU
+// (каждые 200 мс) занимал поток, показ рвался по «лицо потеряно». Теперь ?test=1
+// мастер и камеру не запускает, а «Выйти» возвращает в редактор.
+test.describe('User — «Тест в плеере»: без калибровки и камеры', () => {
+    test('мастер калибровки не открывается, камера не включается', async ({ page }) => {
+        await page.addInitScript(() => {
+            localStorage.setItem(
+                'vissort_test_scenario',
+                JSON.stringify({
+                    name: 'Из редактора',
+                    graph: {
+                        nodes: [
+                            {
+                                id: 'n1',
+                                nodeType: 'STIMULUS',
+                                x: 100,
+                                y: 100,
+                                width: 240,
+                                height: 120,
+                                name: 'Узел редактора',
+                                stimAcuity: 0.5,
+                                stimDistance: 1,
+                                stimPPI: 96,
+                                duration: 1000,
+                                response: 0,
+                                delay2: 500,
+                                seriesCount: 1,
+                                seriesSize: 1,
+                                seriesThreshold: 1,
+                                isStart: true,
+                                isActive: true
+                            }
+                        ],
+                        connections: [],
+                        books: {}
+                    },
+                    trainingType: 'single',
+                    ppi: 96
+                })
+            );
+            localStorage.setItem('vissort_cam_preview', '0');
+            // Калибровка есть для устройства (ключ без __test__): старый код считал
+            // тестового пользователя некалиброванным и открывал мастер калибровки.
+            localStorage.setItem(
+                'vissort_device_calib',
+                JSON.stringify({ 'test-fp': { ppi: 96, focalLengthPx: 700 } })
+            );
+            sessionStorage.setItem('vissort_fp', 'test-fp');
+        });
+        await page.goto('/user.html?test=1');
+        await waitPlayerReady(page);
+        await page.waitForTimeout(2000); // достаточно, чтобы мастер успел появиться
+
+        expect(await page.locator('#vissort-onboarding').count()).toBe(0);
+        expect(await page.evaluate(() => !!(window.PlayerState && window.PlayerState.camActive))).toBeFalsy();
+        // Без калибровки размеры стимула берутся из PPI калибровки экрана редактора
+        expect(await page.evaluate(() => window.PlayerState.screenPPI)).toBe(96);
+        await expect(page.locator('#btn-logout')).toHaveText('В редактор');
+    });
+});

@@ -270,6 +270,11 @@
             state.renderScheduled = false;
             renderGraph();
         });
+        // Любое изменение графа = повод освежить черновик активного сценария
+        // (app-scenarios.js: scheduleDraftSave — с задержкой, не чаще 0.7 с).
+        if (window.AppScenarios && window.AppScenarios.scheduleDraftSave) {
+            window.AppScenarios.scheduleDraftSave();
+        }
     }
     function renderGraph() {
         if (state.currentMode === 'stimuli') return;

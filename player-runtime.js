@@ -178,6 +178,16 @@ async function onLoggedIn() {
 
     // Общий блок: fingerprint + Onboarding + enableCamera (§15.1.2 ч.5/7 — устранение дублирования)
     async function _startOnboardingAndCamera() {
+        // ?test=1: мастер калибровки и камера не нужны — владелец смотрит сценарий с экрана.
+        // Раньше калибровка сохранялась для фиктивного __test__, и следующие запуски
+        // тест-плеера поднимали камеру: цикл tinyFaceDetector на CPU (каждые 200 мс)
+        // занимал поток — показ «сильно тормозил» и рвался по «лицо потеряно».
+        if (isTestMode()) {
+            const ppiLS = parseFloat(localStorage.getItem('screenPPI') || '0');
+            if (ppiLS > 0) PlayerState.screenPPI = ppiLS;
+            VLog.log('[test] онбординг и камера в тест-режиме не запускаются');
+            return;
+        }
         if (typeof VissortDevice !== 'undefined' && typeof Onboarding !== 'undefined') {
             try {
                 const fp = await VissortDevice.getFingerprint();
@@ -220,9 +230,17 @@ async function onLoggedIn() {
 
     await _startOnboardingAndCamera();
 }
+// ?test=1 — «Тест в плеере» из редактора: сценарий приходит из localStorage
+// (vissort_test_scenario), фиктивный пользователь __test__.
+function isTestMode() {
+    return (
+        location.search.indexOf('test=1') !== -1 ||
+        !!(PlayerState.currentUser && PlayerState.currentUser.id === '__test__')
+    );
+}
 async function loadUserScenarios() {
-    // ?test=1: фиктивный __test__ — берём последний сценарий локально
-    if (location.search.includes('test=1') || (PlayerState.currentUser && PlayerState.currentUser.id === '__test__')) {
+    // ?test=1: фиктивный __test__ — играем сценарий из редактора
+    if (isTestMode()) {
         return window.PlayerScenarios.loadTestScenario();
     }
     return window.PlayerScenarios.loadUserScenarios(
@@ -239,7 +257,7 @@ function openScenarioPicker() {
         updateCounters();
         $('scenario-modal').classList.remove('open');
         btnPlayer.disabled = false;
-        if (s.params && s.params.cameraCheck) enableCamera();
+        if (!isTestMode() && s.params && s.params.cameraCheck) enableCamera();
     });
 }
 
@@ -573,8 +591,15 @@ function init() {
         VLog.log('[player-runtime] PlayerCamera callbacks registered');
     }
     btnLogout.addEventListener('click', async () => {
-        if (location.search.includes('test=1')) {
-            window.location.href = 'admin.html';
+        if (isTestMode()) {
+            // Возврат в редактор: тест-плеер открыт из него новой вкладкой (#btn-test →
+            // window.open), поэтому закрываем её — владелец попадает в свой редактор с
+            // активным сценарием. Если вкладку открыли вручную и закрыть не дали —
+            // уходим в admin.html, там активный сценарий поднимет черновик.
+            window.close();
+            setTimeout(() => {
+                if (!window.closed) window.location.href = 'admin.html';
+            }, 250);
             return;
         }
         try { stopPlayer(); } catch (e) {}
@@ -755,6 +780,9 @@ function init() {
                 if (!PlayerState.currentUser) {
                     PlayerState.currentUser = { id: '__test__', email: 'test@local' };
                 }
+                PlayerState.isTestMode = true;
+                // В тест-режиме кнопка выхода ведёт обратно в редактор, а не в форму входа.
+                if (btnLogout) btnLogout.textContent = 'В редактор';
                 onLoggedIn();
             },
             onSignOut: function () {

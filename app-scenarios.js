@@ -907,6 +907,97 @@ async function saveCurrentScenario() {
     }
 }
 
+// ==================== ЧЕРНОВИК АКТИВНОГО СЦЕНАРИЯ ====================
+// Владелец (30.12.2026): «Тест в плеере» → «Выйти» → редактор должен открываться
+// с тем же активным сценарием. Раньше состояние холста жило только в памяти
+// вкладки: тестовый плеер открывается новой вкладкой, а его «Выйти» ведёт в
+// admin.html — там холст был пуст, и активный сценарий приходилось собирать заново.
+// Теперь холст (узлы, связи, книги, дистанции, мерцание) автосохраняется в
+// IndexedDB (Data.setSetting) и поднимается на старте редактора.
+const DRAFT_KEY = 'editorDraft';
+let _draftReady = false; // до восстановления не пишем: пустой холст затёр бы черновик
+let _draftTimer = null;
+
+// Запись отложенная: любое изменение графа зовёт requestRenderGraph (рендер раз в кадр),
+// а перетаскивание узла — на каждое движение мыши.
+function scheduleDraftSave() {
+    if (!_draftReady) return;
+    if (_draftTimer) clearTimeout(_draftTimer);
+    _draftTimer = setTimeout(() => {
+        _draftTimer = null;
+        saveDraft();
+    }, 700);
+}
+
+async function saveDraft() {
+    try {
+        if (!window.Data || typeof window.Data.setSetting !== 'function') return;
+        const payload = buildScenarioPayloadFromCurrent();
+        payload.id = window._currentScenarioId || null;
+        payload.fileName = window._currentScenarioFileName || null;
+        payload.savedAt = new Date().toISOString();
+        await window.Data.setSetting(DRAFT_KEY, payload);
+    } catch (e) {
+        VLog.warn('[draft] save:', e && e.message ? e.message : e);
+    }
+}
+
+async function clearDraft() {
+    try {
+        if (window.Data && typeof window.Data.deleteSetting === 'function')
+            await window.Data.deleteSetting(DRAFT_KEY);
+    } catch (e) {
+        VLog.warn('[draft] clear:', e && e.message ? e.message : e);
+    }
+}
+
+// Поднять черновик на старте редактора. Пустой холст не поднимаем (после «Новый
+// сценарий» черновик пустой — и это правильно). _draftReady включается в finally:
+// даже если восстановление не удалось, автосохранение должно работать.
+async function restoreDraft() {
+    try {
+        if (!window.Data || typeof window.Data.getSetting !== 'function') return false;
+        const d = await window.Data.getSetting(DRAFT_KEY);
+        const g = d && (d.graph || d);
+        if (!g || !Array.isArray(g.nodes) || g.nodes.length === 0) return false;
+        nodes = g.nodes;
+        connections = g.connections || [];
+        window._books = g.books || {};
+        window._currentScenarioKey = d.scenarioKey || generateScenarioKey();
+        window._currentScenarioId = d.id || null;
+        window._currentScenarioFileName = d.fileName || null;
+        if (d.distances) {
+            if (typeof d.distances.general === 'number') generalDistance = d.distances.general;
+            if (typeof d.distances.reading === 'number') readingDistance = d.distances.reading;
+            if (typeof d.distances.incTol === 'number')
+                distanceToleranceIncreasePct = d.distances.incTol;
+            if (typeof d.distances.decTol === 'number')
+                distanceToleranceDecreasePct = d.distances.decTol;
+            if (typeof d.distances.timeout === 'number')
+                distanceRestoreTimeoutSec = d.distances.timeout;
+        }
+        if (d.blink) {
+            if (typeof d.blink.enabled === 'boolean') blinkEnabled = d.blink.enabled;
+            if (typeof d.blink.threshold === 'number') blinkThreshold = d.blink.threshold;
+            if (typeof d.blink.minRate === 'number') blinkMinRate = d.blink.minRate;
+            if (typeof d.blink.window === 'number') blinkWindowSec = d.blink.window;
+            if (typeof d.blink.lockShow === 'boolean') blinkLockShow = d.blink.lockShow;
+        }
+        const hdr = document.getElementById('hdr-scenario');
+        if (hdr) hdr.textContent = window._currentScenarioFileName || window._currentScenarioKey || '—';
+        if (typeof switchMode === 'function') switchMode('nodes');
+        requestRenderGraph();
+        updateInspector();
+        VLog.log('[draft] активный сценарий восстановлен, узлов:', nodes.length);
+        return true;
+    } catch (e) {
+        VLog.warn('[draft] restore:', e && e.message ? e.message : e);
+        return false;
+    } finally {
+        _draftReady = true;
+    }
+}
+
 // ==================== ПОЛЬЗОВАТЕЛИ И НАЗНАЧЕНИЯ ====================
 
   window.AppScenarios = {
@@ -920,6 +1011,7 @@ async function saveCurrentScenario() {
     scanScenariosFolder, saveGraph, buildScenarioPayloadFromCurrent,
     migrateScenario, loadGraph, openGraphFile,
     loadScenarioList, saveCurrentScenario,
+    scheduleDraftSave, saveDraft, restoreDraft, clearDraft,
   };
 
   VLog.log('[app-scenarios] loaded, methods:', Object.keys(window.AppScenarios).length);

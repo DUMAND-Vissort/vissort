@@ -1084,6 +1084,11 @@ function init() {
     window._books = window._books || {};
     if (!window._currentScenarioKey) window._currentScenarioKey = generateScenarioKey();
     loadUserSettings();
+    // Активный сценарий переживает перезагрузку/переоткрытие редактора
+    // (черновик холста в IndexedDB — см. app-scenarios.js: restoreDraft).
+    if (window.AppScenarios && window.AppScenarios.restoreDraft) {
+        window.AppScenarios.restoreDraft().catch(() => {});
+    }
     loadSivtsevFont();
     initScreenCalibration();
     initSupabase();
@@ -1113,6 +1118,9 @@ function init() {
                 books: JSON.parse(JSON.stringify(window._books || {}))
             },
             trainingType: trainingNode?.params?.trainingType || 'single',
+            // PPI — из калибровки экрана редактора: в тест-плеере мастер калибровки
+            // не запускается (см. player-runtime.js), размеры стимула должны совпасть.
+            ppi: screenPPI || 96,
             distances: {
                 general: generalDistance,
                 reading: readingDistance,
@@ -1859,6 +1867,8 @@ function calibrateFocalLength() { return window.AppBlinkCamera.calibrateFocalLen
         window._currentScenarioId = null;
         window._currentScenarioFileName = null;
         activeNodeId = null;
+        // Черновик активного сценария больше не нужен: новый сценарий начинается с пустого холста.
+        if (window.AppScenarios && window.AppScenarios.clearDraft) window.AppScenarios.clearDraft();
 
         if (typeof inspectorEl !== 'undefined' && inspectorEl) inspectorEl.style.display = 'none';
 
